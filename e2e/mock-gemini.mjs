@@ -6,7 +6,7 @@ import http from 'node:http';
 import { WebSocketServer } from 'ws';
 
 const PORT = Number(process.env.MOCK_GEMINI_PORT ?? 3199);
-const state = { tokens: [], sessions: [] };
+const state = { tokens: [], sessions: [], dropNext: false };
 let n = 0;
 
 const silence = (ms) => Buffer.alloc(Math.round(24000 * (ms / 1000)) * 2).toString('base64');
@@ -32,6 +32,12 @@ const server = http.createServer((req, res) => {
       const token = `mock-token-${++n}`;
       state.tokens.push({ token, request: JSON.parse(body || '{}') });
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ name: token }));
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/drop-next') {
+      // The next conversation's line drops shortly after it starts, as Google sometimes does.
+      state.dropNext = true;
+      res.writeHead(204).end();
       return;
     }
     if (req.url === '/state') {
@@ -64,6 +70,8 @@ function converse(ws, token) {
   let asked = false;
   let greetedAt = 0;
   let heardAfterGreeting = 0;
+  const drop = state.dropNext;
+  state.dropNext = false;
   ws.on('message', (raw) => {
     const msg = JSON.parse(String(raw));
     if (msg.setup) {
@@ -80,6 +88,7 @@ function converse(ws, token) {
       send({ serverContent: { modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data: pcm.subarray(24001).toString('base64') } }] } } });
       send({ serverContent: { turnComplete: true } });
       greetedAt = Date.now();
+      if (drop) setTimeout(() => ws.close(1011, 'Internal error'), GREETING_MS + 500);
       return;
     }
     if (msg.realtimeInput?.audio) {

@@ -24,7 +24,7 @@ import type {
   TransitionAction,
   VelocityResponse,
 } from '@delegate/shared';
-import { useEffect, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { getSupabase } from '../lib/supabase';
@@ -119,7 +119,7 @@ export function useStandup() {
 
 export function useInvalidateWork() {
   const qc = useQueryClient();
-  return (taskId?: string) => {
+  return useCallback((taskId?: string) => {
     qc.invalidateQueries({ queryKey: ['tasks'] });
     qc.invalidateQueries({ queryKey: ['feed'] });
     qc.invalidateQueries({ queryKey: ['velocity'] });
@@ -127,7 +127,7 @@ export function useInvalidateWork() {
     qc.invalidateQueries({ queryKey: ['history'] });
     qc.invalidateQueries({ queryKey: ['audits'] });
     if (taskId) qc.invalidateQueries({ queryKey: ['task', taskId] });
-  };
+  }, [qc]);
 }
 
 export interface TransitionVars {

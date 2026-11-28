@@ -227,9 +227,10 @@ People talk to Delegate: *"Hey Flag of Jesus, give Jesse the Sunday video edit, 
 2. For real use, click **Set up billing** in AI Studio and prepay at least **$5**. Paid-tier conversations aren't used to train Google's models. When the credit runs out, the assistant stops until you top up (or turn on auto-reload). Set a **spend cap** under AI Studio → Projects.
 3. In **Vercel → Settings → Environment Variables**, add `GEMINI_API_KEY` = your key, then redeploy.
 4. In Delegate, the owner opens **Settings → Voice assistant**: its name (what people say after "Hey"; short is best), its voice, and on/off.
-5. Everyone can now tap the round microphone button. To talk hands-free, open your avatar menu and turn on **"Hey …"**. It listens only while Delegate is open on screen, works best in Chrome or Edge (computers and Android), and nothing is sent to Gemini until it hears the phrase.
+5. Everyone can now tap the round microphone button. To talk hands-free, tick **Wake by voice on this device** on that card (or turn on **"Hey …"** in the avatar menu). It listens only while Delegate is open on screen, works best in Chrome or Edge (computers and Android), and nothing is sent to Gemini until it hears the phrase.
+6. Once woken it greets the person by name and stays on, like Gemini on a phone: it closes after **2 minutes of quiet**, when the person says "that's all", or when they tap **End**. **Mute** keeps it on without hearing anything until **Unmute**. A conversation lasts up to 15 minutes (Gemini's limit); if Google drops the line, it reconnects by itself.
 
-**Cost (Gemini 3.8 Live, paid tier):** about **$0.005 a minute** of people talking and **$0.018 a minute** of it answering, so roughly **$0.02–$0.04 per minute** of conversation. A team of 6 people talking about 5 minutes a day each is around $13–$26 a month. The key stays on the server; each conversation gets a one-use pass that expires within minutes.
+**Cost (Gemini 3.8 Live, paid tier):** about **$0.005 a minute** of people talking and **$0.018 a minute** of it answering, so roughly **$0.02–$0.04 per minute** of conversation. A team of 6 people talking about 5 minutes a day each is around $13–$26 a month. The key stays on the server; each conversation gets a one-use pass that ends with it. Quiet time and muted time cost almost nothing (about $0.005 a minute).
 
 ## 4. Environment file and admin console
 

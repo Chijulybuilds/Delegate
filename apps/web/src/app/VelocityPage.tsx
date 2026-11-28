@@ -73,7 +73,7 @@ export default function VelocityPage({ embedded = false }: { embedded?: boolean 
 
       {/* Which day (a calendar, or click a bar below) and which kind of work */}
       <div className="flex flex-wrap items-center gap-2 px-4 pb-4 sm:px-8">
-        <DayPicker value={day} onChange={(d) => set({ day: d })} minDay={data?.firstDay} maxDay={today} marked={marked} emptyLabel={`All ${days} days`} data-testid="insights-day" />
+        <DayPicker value={day} onChange={(d) => set({ day: d })} minDay={data?.firstDay} maxDay={today} today={today} marked={marked} emptyLabel={`All ${days} days`} data-testid="insights-day" />
         <Select
           size="sm"
           value={size ?? 'all'}

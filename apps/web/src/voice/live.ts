@@ -49,8 +49,8 @@ type ServerMessage = {
   error?: { message?: string };
 };
 
-/** No speech either way for this long ends the conversation. */
-const QUIET_MS = 15_000;
+/** It stays open this long with nothing said either way (like Gemini, it doesn't hang up on a pause). */
+export const IDLE_MS = 120_000;
 /** The microphone stays shut this long after the assistant stops talking (its last words echo). */
 const ECHO_TAIL_MS = 450;
 /** 100 ms of silence at 16 kHz, sent instead of the microphone while the assistant talks. */
@@ -70,6 +70,9 @@ export class LiveConversation {
   private ending = false;
   private lastSpoke = 0;
   private turnAudio = 0;
+  private isMuted = false;
+  private greetedAt = 0;
+  private repliedSinceGreeting = false;
 
   constructor(
     private info: LiveSessionInfo,
@@ -83,7 +86,27 @@ export class LiveConversation {
   }
 
   get micLevel() {
-    return this.mic.level;
+    return this.isMuted ? 0 : this.mic.level;
+  }
+
+  get muted() {
+    return this.isMuted;
+  }
+
+  /** Muted: it stays on and can still talk, but hears nothing until unmuted. */
+  setMuted(on: boolean) {
+    this.isMuted = on;
+    this.lastActivity = Date.now();
+  }
+
+  /** How long until it closes for quiet. */
+  get idleLeftMs() {
+    return Math.max(0, IDLE_MS - (Date.now() - this.lastActivity));
+  }
+
+  /** The greeting went out and the line closed before any answer: this model may not take it. */
+  get greetingUnanswered() {
+    return this.greetedAt > 0 && !this.repliedSinceGreeting;
   }
 
   async start() {
@@ -97,12 +120,12 @@ export class LiveConversation {
     ws.onclose = (e) => {
       if (this.done) return;
       if (!this.ready) this.finish('error', e.reason || 'The voice service refused the connection.');
-      else this.finish('closed');
+      else this.finish('closed', e.reason ? `${e.reason} (${e.code})` : `code ${e.code}`);
     };
     this.timers.push(window.setTimeout(() => this.finish('time'), this.info.maxSeconds * 1000));
     this.timers.push(
       window.setInterval(() => {
-        if (this.ready && !this.player.speaking && Date.now() - this.lastActivity > QUIET_MS) this.finish('quiet');
+        if (this.ready && !this.player.speaking && Date.now() - this.lastActivity > IDLE_MS) this.finish('quiet');
       }, 1000),
     );
   }
@@ -125,7 +148,7 @@ export class LiveConversation {
           // While it talks (and a moment after), it must not hear itself through the speakers:
           // that would cut it off mid-sentence. Silence keeps the stream steady instead.
           if (this.player.speaking) this.lastSpoke = Date.now();
-          const shut = Date.now() - this.lastSpoke < ECHO_TAIL_MS;
+          const shut = this.isMuted || Date.now() - this.lastSpoke < ECHO_TAIL_MS;
           this.ws.send(JSON.stringify({ realtimeInput: { audio: { data: shut ? silence() : chunk, mimeType: 'audio/pcm;rate=16000' } } }));
         });
       } catch (e) {
@@ -133,10 +156,14 @@ export class LiveConversation {
       }
       this.on.phase('listening');
       // Speak first, by name, the way "Hey Siri" answers.
-      if (this.info.greeting && this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ realtimeInput: { text: this.info.greeting } }));
+      if (this.info.greeting && this.ws?.readyState === WebSocket.OPEN) {
+        this.ws.send(JSON.stringify({ realtimeInput: { text: this.info.greeting } }));
+        this.greetedAt = Date.now();
+      }
       return;
     }
     const sc = msg.serverContent;
+    if (sc || msg.toolCall) this.repliedSinceGreeting = true;
     if (sc) {
       if (sc.interrupted) this.player.interrupt();
       if (sc.inputTranscription?.text) {

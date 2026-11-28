@@ -31,8 +31,11 @@ import type { WorkspaceService } from './workspace.js';
 
 type Ctx = { userId: string; orgId: string; role: MemberRole };
 
-/** A voice request is a short conversation: the pass works for one session of a few minutes. */
-const SESSION_MINUTES = 6;
+/**
+ * A pass works for one conversation of up to 15 minutes (Gemini's limit for a voice session).
+ * The browser closes it sooner after 2 minutes of quiet, or when the person says they're done.
+ */
+const SESSION_MINUTES = 15;
 /** Soft guard against runaway costs: conversations a person can start per hour. */
 const SESSIONS_PER_HOUR = 40;
 
@@ -124,7 +127,7 @@ export const VOICE_TOOLS = [
   },
   {
     name: 'end_conversation',
-    description: 'Close the conversation when the person is done (after saying goodbye).',
+    description: 'Close the conversation, only when the person clearly says they are done ("that\'s all", "goodbye", "stop listening"), after saying goodbye. Never because they went quiet.',
     parameters: { type: 'OBJECT', properties: {} },
   },
 ] as const;
@@ -246,7 +249,7 @@ export class VoiceService {
       `When giving out a task, judge its size: ${sizes}. If no deadline was given, suggest one from the size: Quick in 2 hours, Small in 4 hours, Medium today at 18:00 (tomorrow at 12:00 if that's under 3 hours away), Large tomorrow at 18:00, Huge in 3 days at 18:00. Pass deadlines as ISO 8601 with the offset ${offset}.`,
       me?.role === 'member' ? 'This person is staff: they can only give tasks to themselves.' : '',
       `People in this workspace: ${team}.`,
-      'When the person says thanks, goodbye or that they are done, say a short goodbye and call end_conversation.',
+      'Stay in the conversation until the person clearly says they are done ("that\'s all", "goodbye", "you can go", "stop listening"): then say a short goodbye and call end_conversation. A pause, "okay" or "thank you" in the middle of work is not goodbye: just wait, or ask if there\'s anything else. Never end the conversation because it went quiet.',
     ]
       .filter(Boolean)
       .join('\n');

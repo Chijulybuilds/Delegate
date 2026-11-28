@@ -1,6 +1,6 @@
 import { CheckCircle2, XCircle } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { createContext, useCallback, useContext, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
 import { EASE } from './ui';
 
 interface Toast {
@@ -45,10 +45,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   );
 }
 
+/** Stable between renders, so it's safe in effect and callback dependencies. */
 export function useToast() {
   const push = useContext(ToastContext);
-  return {
-    success: (m: string) => push('success', m),
-    error: (m: unknown) => push('error', m instanceof Error ? m.message : String(m)),
-  };
+  return useMemo(
+    () => ({
+      success: (m: string) => push('success', m),
+      error: (m: unknown) => push('error', m instanceof Error ? m.message : String(m)),
+    }),
+    [push],
+  );
 }

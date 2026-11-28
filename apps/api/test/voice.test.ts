@@ -174,6 +174,8 @@ describe('the wake phrase', () => {
     expect(wakePhraseMatches('hey flag up jesus', 'FlagUpJesus')).toBe(true);
     expect(wakePhraseMatches('hi flagupjesus', 'FlagUpJesus')).toBe(true);
     expect(wakePhraseMatches('flag up jesus', 'FlagUpJesus')).toBe(false);
+    // "&" is said "and".
+    expect(wakePhraseMatches('hey Lumen and Co', 'Lumen & Co.')).toBe(true);
   });
 });
 

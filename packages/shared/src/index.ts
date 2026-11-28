@@ -577,6 +577,7 @@ export const assistantNameOf = (org: { name: string; settings: Pick<OrgSettings,
 
 const normalizeWords = (s: string) =>
   s
+    .replace(/&/g, ' and ')
     .toLowerCase()
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')

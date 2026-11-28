@@ -43,6 +43,91 @@ test.describe('Voice assistant', () => {
     expect(session.toolResponses.find((r) => r.id === 'c1')?.response.ok).toBe(true);
   });
 
+  test('it stays open through a pause; mute stops it hearing, unmute carries on', async ({ page, request }) => {
+    await loginAs(page, 'demo-ada');
+    await page.getByTestId('voice-orb').click();
+    const panel = page.getByTestId('voice-panel');
+    const status = page.getByTestId('voice-status');
+    await expect(panel).toContainText('Hi Ada, what can I do for you?');
+    await page.getByTestId('voice-mute').click();
+    await expect(status).toHaveText('Muted');
+    await expect(page.getByTestId('voice-mute')).toHaveText(/Unmute/);
+    // Several quiet seconds later it's still on, and while muted it heard nothing (the mic sent silence).
+    await page.waitForTimeout(6000);
+    await expect(status).toHaveText('Muted');
+    const before = (await (await request.get(`${MOCK}/state`)).json()) as { sessions: Array<{ toolResponses: unknown[] }> };
+    expect(before.sessions[before.sessions.length - 1]!.toolResponses).toHaveLength(0);
+
+    await page.getByTestId('voice-mute').click();
+    await expect(page.getByTestId('voice-action')).toContainText('Call the venue', { timeout: 15_000 });
+    await expect(page.getByTestId('voice-orb')).toHaveAttribute('aria-label', /^Talk to/, { timeout: 15_000 });
+  });
+
+  test('if Google drops the line, it reconnects quietly and stays on until you end it', async ({ page, request }) => {
+    await request.post(`${MOCK}/drop-next`);
+    await loginAs(page, 'demo-ada');
+    const before = ((await (await request.get(`${MOCK}/state`)).json()) as { sessions: unknown[] }).sessions.length;
+    await page.getByTestId('voice-orb').click();
+    await expect(page.getByTestId('voice-panel')).toContainText('Hi Ada, what can I do for you?');
+    await expect.poll(async () => ((await (await request.get(`${MOCK}/state`)).json()) as { sessions: unknown[] }).sessions.length, { timeout: 15_000 }).toBe(before + 2);
+    await expect(page.getByTestId('voice-status')).toHaveText(/Listening|Connecting/);
+    await expect(page.getByTestId('voice-end')).toBeVisible();
+    // The new line carries on without greeting again.
+    const state = (await (await request.get(`${MOCK}/state`)).json()) as { sessions: Array<{ texts: string[] }> };
+    expect(state.sessions[state.sessions.length - 1]!.texts).toHaveLength(0);
+    await page.getByTestId('voice-end').click();
+    await expect(page.getByTestId('voice-orb')).toHaveAttribute('aria-label', /^Talk to/);
+  });
+
+  test('"Hey …" wakes it, and the listener is not restarted over and over', async ({ page }) => {
+    // A stand-in for the browser's speech recognition that counts how often it is created.
+    await page.addInitScript(() => {
+      const w = window as unknown as Record<string, unknown> & { __rec: { made: number; live: unknown } };
+      w.__rec = { made: 0, live: null };
+      class FakeRecognition {
+        continuous = false;
+        interimResults = false;
+        lang = 'en';
+        onresult: ((e: unknown) => void) | null = null;
+        onerror: ((e: unknown) => void) | null = null;
+        onend: (() => void) | null = null;
+        constructor() {
+          w.__rec.made++;
+        }
+        start() {
+          w.__rec.live = this;
+        }
+        stop() {
+          this.abort();
+        }
+        abort() {
+          if (w.__rec.live === this) w.__rec.live = null;
+        }
+      }
+      w.webkitSpeechRecognition = FakeRecognition;
+      w.SpeechRecognition = FakeRecognition;
+      w.__say = (text: string) => {
+        const live = w.__rec.live as FakeRecognition | null;
+        live?.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: text }], { isFinal: true })] });
+        return !!live;
+      };
+    });
+    await loginAs(page, 'demo-ada');
+    await page.locator('[data-testid="user-menu"]:visible').first().click();
+    await page.getByTestId('hands-free-toggle').click();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('voice-wake-hint')).toBeVisible();
+
+    expect(await page.evaluate(() => (window as unknown as { __say: (t: string) => boolean }).__say('hey Lumen and Co'))).toBe(true);
+    await expect(page.getByTestId('voice-panel')).toContainText('Hi Ada, what can I do for you?');
+    await expect(page.getByTestId('voice-action')).toContainText('Call the venue', { timeout: 15_000 });
+    await expect(page.getByTestId('voice-orb')).toHaveAttribute('aria-label', /^Talk to/, { timeout: 15_000 });
+    // Listening for "Hey …" again, and it was only ever started a handful of times (not on every frame).
+    await expect(page.getByTestId('voice-wake-hint')).toBeVisible();
+    const made = await page.evaluate(() => (window as unknown as { __rec: { made: number } }).__rec.made);
+    expect(made).toBeLessThanOrEqual(3);
+  });
+
   test('the owner names it and picks its voice; everyone can turn on "Hey …" for their device', async ({ page }) => {
     await loginAs(page, 'demo-ada');
     await page.goto('/app/settings');
