@@ -40,6 +40,14 @@ const schema = z.object({
   // Optional integrations
   ANTHROPIC_API_KEY: z.string().optional(),
   AI_MODEL: z.string().default('claude-opus-5-5'),
+  /** Voice assistant (Gemini Live). Without a key the assistant stays hidden. */
+  GEMINI_API_KEY: z.string().optional(),
+  GEMINI_LIVE_MODEL: z.string().default('gemini-3.8-live'),
+  /** Overrides for tests (a local stand-in for Gemini); leave unset in production. */
+  GEMINI_API_BASE: z.string().url().default('https://generativelanguage.googleapis.com'),
+  GEMINI_LIVE_URL: z
+    .string()
+    .default('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained'),
   RESEND_API_KEY: z.string().optional(),
   MAIL_FROM: z.string().default('Delegate <standup@delegate.app>'),
   CRON_SECRET: z.string().optional(),
@@ -114,6 +122,7 @@ export interface AppConfig {
   corsOrigins: string[];
   publicAppUrl: string | null;
   ai: { apiKey: string; model: string } | null;
+  gemini: { apiKey: string; liveModel: string; apiBase: string; liveUrl: string } | null;
   mail: { apiKey: string; from: string } | null;
   cronSecret: string | null;
   allowDemoReset: boolean;
@@ -228,6 +237,7 @@ export function loadConfig(overrides: Partial<Record<keyof Env, string>> = {}): 
     // On Vercel, fall back to the production domain Vercel exposes, so links in Slack/WhatsApp/email work out of the box.
     publicAppUrl: (e.PUBLIC_APP_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : '') || null)?.replace(/\/$/, '') ?? null,
     ai: e.ANTHROPIC_API_KEY ? { apiKey: e.ANTHROPIC_API_KEY, model: e.AI_MODEL } : null,
+    gemini: e.GEMINI_API_KEY ? { apiKey: e.GEMINI_API_KEY, liveModel: e.GEMINI_LIVE_MODEL, apiBase: e.GEMINI_API_BASE.replace(/\/$/, ''), liveUrl: e.GEMINI_LIVE_URL } : null,
     mail: e.RESEND_API_KEY ? { apiKey: e.RESEND_API_KEY, from: e.MAIL_FROM } : null,
     cronSecret: e.CRON_SECRET || null,
     allowDemoReset: e.ALLOW_DEMO_RESET,

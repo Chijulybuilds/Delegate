@@ -189,6 +189,17 @@ export function isSettledByRecall(task: { status: TaskStatus; recalledToId?: str
   return !!task.recalledToId && task.status !== 'approved';
 }
 
+/**
+ * Is this task on Today's board? Today shows the tasks given out today, executed work still
+ * waiting for its audit (whatever day it came from), and work audited today: it moves on to
+ * History, on its own day, once today is over. Everything else from earlier days is on History.
+ */
+export function isOnToday(task: { createdAt: string; status: TaskStatus; approvedAt: string | null; recalledToId?: string | null }, todayStart: string): boolean {
+  if (task.createdAt >= todayStart) return true;
+  if (task.recalledToId) return false;
+  return task.status === 'done' || (task.status === 'approved' && !!task.approvedAt && task.approvedAt >= todayStart);
+}
+
 /** Which actions can this viewer take on this task right now? Mirrors the API's enforcement. */
 export function availableActions(
   task: Pick<Task, 'status' | 'assigneeId'> & { recalledToId?: string | null },
@@ -386,6 +397,8 @@ export interface AppConfig {
   storage: 'api' | 'supabase';
   /** Digits in the email sign-up code (Supabase "Email OTP Length"). */
   emailOtpLength: number;
+  /** The voice assistant is set up on the server (a Gemini API key is configured). */
+  voiceAssistant: boolean;
   /** Set when the server is running but its database isn't ready (e.g. a migration hasn't been run). */
   setupIssue: string | null;
 }
@@ -520,12 +533,33 @@ export interface OrgSettings {
   };
   /** Local date (YYYY-MM-DD) the last morning brief went out — keeps the digest once-a-day. */
   lastDigestOn: string | null;
+  /** The voice assistant: what people call it ("Hey …") and how it sounds. */
+  assistant: {
+    enabled: boolean;
+    /** Empty = the workspace's name. */
+    name: string;
+    voice: AssistantVoice;
+  };
 }
+
+/** Gemini Live's prebuilt voices offered for the assistant (name and character). */
+export const ASSISTANT_VOICES = [
+  ['Kore', 'Firm'],
+  ['Puck', 'Upbeat'],
+  ['Charon', 'Informative'],
+  ['Aoede', 'Breezy'],
+  ['Zephyr', 'Bright'],
+  ['Orus', 'Firm, deeper'],
+  ['Leda', 'Youthful'],
+  ['Fenrir', 'Excitable'],
+] as const;
+export type AssistantVoice = (typeof ASSISTANT_VOICES)[number][0];
 
 export const DEFAULT_ORG_SETTINGS: OrgSettings = {
   escalation: { enabled: true, blockedManagerHours: 4, blockedOwnerHours: 24, overdueHours: 2 },
   digest: { enabled: true, hour: 8 },
   lastDigestOn: null,
+  assistant: { enabled: true, name: '', voice: 'Kore' },
 };
 
 export function withDefaultSettings(settings: Partial<OrgSettings> | null | undefined): OrgSettings {
@@ -533,7 +567,56 @@ export function withDefaultSettings(settings: Partial<OrgSettings> | null | unde
     escalation: { ...DEFAULT_ORG_SETTINGS.escalation, ...(settings?.escalation ?? {}) },
     digest: { ...DEFAULT_ORG_SETTINGS.digest, ...(settings?.digest ?? {}) },
     lastDigestOn: settings?.lastDigestOn ?? null,
+    assistant: { ...DEFAULT_ORG_SETTINGS.assistant, ...(settings?.assistant ?? {}) },
   };
+}
+
+/** What people call the workspace's assistant: its own name, or else the workspace's. */
+export const assistantNameOf = (org: { name: string; settings: Pick<OrgSettings, 'assistant'> }) => org.settings.assistant?.name.trim() || org.name;
+
+const normalizeWords = (s: string) =>
+  s
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
+function similarity(a: string, b: string): number {
+  if (!a.length || !b.length) return 0;
+  const prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    let diag = prev[0]!;
+    prev[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const up = prev[j]!;
+      prev[j] = Math.min(prev[j]! + 1, prev[j - 1]! + 1, diag + (a[i - 1] === b[j - 1] ? 0 : 1));
+      diag = up;
+    }
+  }
+  return 1 - prev[b.length]! / Math.max(a.length, b.length);
+}
+const WAKE_WORDS = new Set(['hey', 'hi', 'hello', 'ok', 'okay', 'hay', 'a']);
+
+/**
+ * Did someone say "Hey <name>"? Speech recognition spells names loosely ("Flag up Jesus",
+ * "flag of jesus"), so the words after a greeting are compared with the name, letters only,
+ * allowing a few slips. A greeting is required: the name alone comes up in normal conversation.
+ */
+export function wakePhraseMatches(transcript: string, name: string): boolean {
+  const target = normalizeWords(name).join('');
+  if (target.length < 2) return false;
+  const words = normalizeWords(transcript);
+  const n = Math.max(1, normalizeWords(name).length);
+  for (let i = 0; i < words.length; i++) {
+    if (!WAKE_WORDS.has(words[i]!) || (words[i] === 'a' && i > 0)) continue;
+    for (const len of [n - 1, n, n + 1, n + 2]) {
+      if (len < 1) continue;
+      const heard = words.slice(i + 1, i + 1 + len).join('');
+      if (heard && similarity(heard, target) >= (target.length <= 4 ? 0.85 : 0.72)) return true;
+    }
+  }
+  return false;
 }
 
 /* ------------------------------------------------------------------ */
@@ -802,7 +885,10 @@ export interface BoardResponse {
   verified: Record<string, ProofSource>;
   /** Today in the workspace's time zone: the board shows tasks given out since `start`. */
   day: { start: string; timezone: string };
-  /** Earlier days (on History) that still need something, among the tasks the viewer can see. */
+  /**
+   * Earlier days, among the tasks the viewer can see: `unfinished` is waiting on History;
+   * `awaitingAudit` is executed work from earlier days, which stays on Today until it's audited.
+   */
   earlier: { unfinished: number; awaitingAudit: number };
   /** Every blocked task the viewer can see, from any day: they sit on History → Blocked, not in the lanes. */
   blocked: Task[];

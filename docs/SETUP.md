@@ -217,6 +217,18 @@ When it is on, **Submit proof** shows **Pick from Google Drive**. The file is ch
 
 ---
 
+### 3c. Voice assistant ("Hey Flag of Jesus") (optional)
+
+People talk to Delegate: *"Hey Flag of Jesus, give Jesse the Sunday video edit, due tomorrow evening."* It answers out loud, reads changes back and waits for a yes, then does the work with that person's own permissions (create, start, submit, approve, send back, block, reassign, recall, leave a message, "what's overdue?"). It runs on Google's **Gemini Live** (`gemini-3.8-live`).
+
+1. Go to [Google AI Studio](https://aistudio.google.com) → **Get API key** → **Create API key**. You can try it on the **free tier** first (Google may use free-tier conversations to improve its products, so don't rely on it for private work).
+2. For real use, click **Set up billing** in AI Studio and prepay at least **$5**. Paid-tier conversations aren't used to train Google's models. When the credit runs out, the assistant stops until you top up (or turn on auto-reload). Set a **spend cap** under AI Studio → Projects.
+3. In **Vercel → Settings → Environment Variables**, add `GEMINI_API_KEY` = your key, then redeploy.
+4. In Delegate, the owner opens **Settings → Voice assistant**: its name (what people say after "Hey"; short is best), its voice, and on/off.
+5. Everyone can now tap the round microphone button. To talk hands-free, open your avatar menu and turn on **"Hey …"**. It listens only while Delegate is open on screen, works best in Chrome or Edge (computers and Android), and nothing is sent to Gemini until it hears the phrase.
+
+**Cost (Gemini 3.8 Live, paid tier):** about **$0.005 a minute** of people talking and **$0.018 a minute** of it answering, so roughly **$0.02–$0.04 per minute** of conversation. A team of 6 people talking about 5 minutes a day each is around $13–$26 a month. The key stays on the server; each conversation gets a one-use pass that expires within minutes.
+
 ## 4. Environment file and admin console
 
 ```bash

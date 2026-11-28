@@ -15,6 +15,8 @@ export default function Onboarding() {
   const toast = useToast();
   const qc = useQueryClient();
   const [name, setName] = useState('');
+  // The voice assistant's name ("Hey …"). Empty means the workspace's name.
+  const [assistant, setAssistant] = useState('');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState<'create' | 'join' | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -39,7 +41,7 @@ export default function Onboarding() {
     setBusy('create');
     try {
       const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-      await api.post('/onboarding/workspace', { name, timezone });
+      await api.post('/onboarding/workspace', { name, timezone, ...(assistant.trim() ? { assistantName: assistant.trim() } : {}) });
       await done('Workspace created — you are the owner');
     } catch (err) {
       toast.error(err);
@@ -90,6 +92,11 @@ export default function Onboarding() {
               <Field label="Company or team name">
                 <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Acme Operations" required minLength={2} maxLength={60} />
               </Field>
+              {config?.voiceAssistant && (
+                <Field label="Name your voice assistant" hint={`Your team wakes it by saying “Hey ${assistant.trim() || name.trim() || '…'}”. Short names work best.`}>
+                  <Input value={assistant} onChange={(e) => setAssistant(e.target.value)} placeholder={name.trim() || 'Flag of Jesus'} maxLength={40} data-testid="onboarding-assistant-name" />
+                </Field>
+              )}
               <Button type="submit" className="w-full" loading={busy === 'create'} disabled={!!busy}>
                 Create workspace
               </Button>

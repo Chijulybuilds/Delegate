@@ -1,7 +1,7 @@
 import { Router, type Request } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
-import { MEMBER_ROLES, orgForRole, TASK_PRIORITIES, TASK_SIZES, taskRef, type TransitionAction } from '@delegate/shared';
+import { ASSISTANT_VOICES, MEMBER_ROLES, orgForRole, TASK_PRIORITIES, TASK_SIZES, taskRef, type AssistantVoice, type TransitionAction } from '@delegate/shared';
 import { badRequest, conflict, forbidden } from '../lib/errors.js';
 import type { TaskSizer } from '../services/ai.js';
 import { standupToText, type MetricsService } from '../services/metrics.js';
@@ -90,6 +90,10 @@ export function workspaceRoutes(deps: {
               .partial()
               .optional(),
             digest: z.object({ enabled: z.boolean(), hour: z.number().int().min(0).max(23) }).partial().optional(),
+            assistant: z
+              .object({ enabled: z.boolean(), name: z.string().trim().max(40), voice: z.enum(ASSISTANT_VOICES.map(([v]) => v) as [AssistantVoice, ...AssistantVoice[]]) })
+              .partial()
+              .optional(),
           })
           .optional(),
       })

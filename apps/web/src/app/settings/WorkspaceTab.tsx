@@ -4,6 +4,7 @@ import { useToast } from '../../components/Toast';
 import { Button, Card, Field, Input, Select, type SelectOption } from '../../components/ui';
 import { api } from '../../lib/api';
 import type { WorkspaceData } from '../data';
+import { AssistantCard } from './AssistantCard';
 
 export function WorkspaceTab({ ws }: { ws: WorkspaceData }) {
   const qc = useQueryClient();
@@ -37,6 +38,7 @@ export function WorkspaceTab({ ws }: { ws: WorkspaceData }) {
   };
 
   return (
+    <div className="space-y-4">
     <Card className="max-w-xl p-6">
       <h2 className="text-[0.9375rem] font-medium">Workspace</h2>
       <form onSubmit={save} className="mt-5 space-y-4">
@@ -58,5 +60,7 @@ export function WorkspaceTab({ ws }: { ws: WorkspaceData }) {
         )}
       </form>
     </Card>
+    <AssistantCard ws={ws} />
+    </div>
   );
 }

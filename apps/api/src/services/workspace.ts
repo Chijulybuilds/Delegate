@@ -1,6 +1,7 @@
 import {
   availableActions,
   canRecall,
+  isOnToday,
   isSettledByRecall,
   canSeeTask,
   DEFAULT_ORG_SETTINGS,
@@ -113,7 +114,7 @@ export class WorkspaceService {
 
   /* ------------------------------ Onboarding ------------------------------ */
 
-  async createWorkspace(user: Profile, input: { name: string; timezone?: string }): Promise<Organization> {
+  async createWorkspace(user: Profile, input: { name: string; timezone?: string; assistantName?: string }): Promise<Organization> {
     if (await this.store.getMembershipForUser(user.id)) throw conflict('You already belong to a workspace');
     const base = slugify(input.name);
     let slug = base;
@@ -124,7 +125,7 @@ export class WorkspaceService {
       slug,
       inviteCode: inviteCode(input.name),
       timezone: input.timezone || 'UTC',
-      settings: structuredClone(DEFAULT_ORG_SETTINGS),
+      settings: { ...structuredClone(DEFAULT_ORG_SETTINGS), assistant: { ...DEFAULT_ORG_SETTINGS.assistant, name: input.assistantName?.trim() ?? '' } },
     });
     const depts = await Promise.all(DEFAULT_DEPARTMENTS.map(([name, color]) => this.store.createDepartment({ orgId: org.id, name, color })));
     await this.store.addMember({ orgId: org.id, userId: user.id, role: 'owner', departmentId: depts[0]?.id ?? null });
@@ -179,6 +180,7 @@ export class WorkspaceService {
     if (!isManagerRole(ctx.role)) throw forbidden('Only managers can change workspace settings');
     if (patch.name !== undefined && ctx.role !== 'owner') throw forbidden('Only the owner can rename the workspace');
     if (patch.regenerateInvite && ctx.role !== 'owner') throw forbidden('Only the workspace owner can manage the invite code');
+    if (patch.settings?.assistant && ctx.role !== 'owner') throw forbidden('Only the workspace owner can set up the voice assistant');
     const org = await this.store.getOrg(ctx.orgId);
     if (!org) throw notFound('Workspace not found');
     if (patch.settings?.escalation?.enabled) await this.billing.require(ctx.orgId, 'escalations', 'Escalation alerts');
@@ -193,6 +195,7 @@ export class WorkspaceService {
               ...patch.settings,
               escalation: { ...org.settings.escalation, ...(patch.settings.escalation ?? {}) },
               digest: { ...org.settings.digest, ...(patch.settings.digest ?? {}) },
+              assistant: { ...org.settings.assistant, ...(patch.settings.assistant ?? {}) },
             },
           }
         : {}),
@@ -202,19 +205,31 @@ export class WorkspaceService {
   /* -------------------------------- Tasks --------------------------------- */
 
   /**
-   * Today's board. Every day starts empty: it shows only tasks given out today (in the workspace's
-   * time zone). Earlier days live on the History page; `earlier` counts what's still unfinished there.
+   * Today's board. Every day starts afresh: it shows the tasks given out today (in the workspace's
+   * time zone), plus executed work still waiting for its audit, whatever day it came from, and
+   * work audited today (it moves to History when the day is over). See `isOnToday`. Unfinished
+   * work from earlier days moves to History, where `earlier` counts it; blocked work from any day
+   * waits on History → Blocked.
    */
   async listBoard(ctx: Ctx): Promise<BoardResponse> {
     const org = await this.store.getOrg(ctx.orgId);
     const timezone = org?.timezone || 'UTC';
     const dayStart = startOfDayInTz(new Date(), timezone).toISOString();
-    const mine = (await this.store.listTasks({ orgId: ctx.orgId })).filter((t) => canSeeTask(ctx, t));
-    const tasks = mine.filter((t) => t.createdAt >= dayStart);
+    // Only what the board can use: today's tasks and older ones still in play. The archive of
+    // audited work (most of it, after a while) is never loaded here.
+    const [todays, live, auditedToday] = await Promise.all([
+      this.store.listTasks({ orgId: ctx.orgId, createdSince: dayStart }),
+      this.store.listTasks({ orgId: ctx.orgId, statuses: ['open', 'in_progress', 'blocked', 'done'] }),
+      this.store.listTasks({ orgId: ctx.orgId, statuses: ['approved'], approvedSince: dayStart }),
+    ]);
+    const mine = [...new Map([...live, ...auditedToday, ...todays].map((t) => [t.id, t])).values()]
+      .filter((t) => canSeeTask(ctx, t))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const carriedOver = (t: Task) => t.status === 'done' && !t.recalledToId;
+    const tasks = mine.filter((t) => isOnToday(t, dayStart));
     const before = mine.filter((t) => t.createdAt < dayStart);
-    const visible = new Set(tasks.map((t) => t.id));
-    // Latest AI verdict + verified source per task, so cards can badge without N+1 calls.
-    const proofs = (await this.store.listProofsForOrg(ctx.orgId)).filter((p) => visible.has(p.taskId));
+    // Latest AI verdict + verified source for executed and audited cards, without N+1 calls.
+    const proofs = await this.store.listProofsForTasks(tasks.filter((t) => t.status === 'done' || t.status === 'approved').map((t) => t.id));
     const aiVerdicts: Record<string, TaskProof['aiVerdict']> = {};
     const verified: Record<string, ProofSource> = {};
     for (const p of proofs.sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
@@ -226,12 +241,10 @@ export class WorkspaceService {
       aiVerdicts,
       verified,
       day: { start: dayStart, timezone },
-      // Earlier days live on History; everyone sees their own (the owner sees all of them).
       earlier: {
         unfinished: before.filter((t) => !t.recalledToId && (t.status === 'open' || t.status === 'in_progress')).length,
-        awaitingAudit: isManagerRole(ctx.role) ? before.filter((t) => !t.recalledToId && t.status === 'done').length : 0,
+        awaitingAudit: before.filter(carriedOver).length,
       },
-      // Blocked work from any day waits on History → Blocked until it's unblocked or recalled.
       blocked: mine.filter((t) => t.status === 'blocked' && !t.recalledToId).sort((a, b) => (b.blockedAt ?? b.updatedAt).localeCompare(a.blockedAt ?? a.updatedAt)),
     };
   }
@@ -330,8 +343,16 @@ export class WorkspaceService {
     const timezone = org?.timezone || 'UTC';
     const dayStart = startOfDayInTz(new Date(), timezone).toISOString();
     const anyDay = f.status === 'blocked';
+    // Executed work waiting for its audit, and work audited today, are on Today: the History board
+    // leaves them out (Recall and an explicit "Executed" or "Audited" filter still find them).
+    const keepTodays = f.status === 'done' || f.status === 'approved' || !!f.recallable;
     const tasks = (await this.store.listTasks({ orgId: ctx.orgId })).filter(
-      (t) => (anyDay || t.createdAt < dayStart) && !t.recalledToId && canSeeTask(ctx, t) && (!f.recallable || canRecall(ctx, t, dayStart)),
+      (t) =>
+        (anyDay || t.createdAt < dayStart) &&
+        !t.recalledToId &&
+        (keepTodays || anyDay || !isOnToday(t, dayStart)) &&
+        canSeeTask(ctx, t) &&
+        (!f.recallable || canRecall(ctx, t, dayStart)),
     );
     const rows = this.filterRows(await this.describeTasks(ctx.orgId, tasks), f, (t) => t.createdAt, timezone);
     const start = (page - 1) * pageSize;
