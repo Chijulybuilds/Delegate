@@ -44,6 +44,8 @@ export interface VoiceSession {
   /** The setup message the browser sends first (the pass enforces the same one). */
   setup: Record<string, unknown>;
   maxSeconds: number;
+  /** Sent as soon as the line opens, so the assistant speaks first and by name. */
+  greeting: string;
 }
 
 /* ---------------------------------- Tools ---------------------------------- */
@@ -148,6 +150,16 @@ function similarity(a: string, b: string): number {
   return 1 - prev[b.length]! / Math.max(a.length, b.length);
 }
 const fail = (error: string) => ({ ok: false, error });
+/** How a name is said out loud: "FlagUpJesus" reads as "Flag Up Jesus", not one long word. */
+export const spokenName = (s: string) => s.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/([A-Za-z])(\d)/g, '$1 $2').trim();
+/** The first name of whoever is talking, as it's said. */
+const firstNameOf = (m: Member | undefined) => spokenName(m?.fullName.trim().split(/\s+/)[0] ?? '');
+/** What the assistant is told the moment the line opens, so it answers first ("Hi Prince, what can I do?"). */
+export function greetingFor(name: string, first: string) {
+  return first
+    ? `[${first} just said "Hey ${spokenName(name)}". Answer like a personal assistant who knows them: greet ${first} by name in a few words and ask what they need, for example "Hi ${first}, what can I do for you?"]`
+    : `[Someone just said "Hey ${spokenName(name)}". Greet them in a few words and ask what they need.]`;
+}
 const ask = (question: string, options: string[]) => ({ ok: false, needsChoice: true, question, options });
 
 export class VoiceService {
@@ -196,7 +208,16 @@ export class VoiceService {
     }
     const token = ((await res.json()) as { name?: string }).name;
     if (!token) throw new HttpError(502, 'Couldn’t start a voice conversation just now. Try again in a moment.', 'voice_unavailable');
-    return { url: gemini.liveUrl, token, model: gemini.liveModel, assistantName: assistantNameOf(org), setup, maxSeconds: SESSION_MINUTES * 60 - 30 };
+    const first = firstNameOf(members.find((m) => m.userId === ctx.userId));
+    return {
+      url: gemini.liveUrl,
+      token,
+      model: gemini.liveModel,
+      assistantName: assistantNameOf(org),
+      setup,
+      maxSeconds: SESSION_MINUTES * 60 - 30,
+      greeting: greetingFor(assistantNameOf(org), first),
+    };
   }
 
   /** The Live setup: model, voice, the assistant's instructions (who it is, who it's talking to) and its tools. */
@@ -210,10 +231,16 @@ export class VoiceService {
     const role = me?.role === 'owner' ? 'the owner' : me?.role === 'manager' ? 'a manager' : 'a team member';
     const team = members.map((m) => `${m.fullName} (${m.role === 'member' ? 'staff' : m.role})`).join('; ');
     const sizes = TASK_SIZES.map((z) => `${z} ${SIZE_META[z].label}: ${SIZE_META[z].hint}`).join('; ');
+    const first = firstNameOf(me);
     const instructions = [
       `You are "${name}", the voice assistant inside Delegate, the task tracker of ${org.name}. People wake you by saying "Hey ${name}".`,
+      spokenName(name) !== name ? `Say your own name as "${spokenName(name)}".` : '',
       `You're talking with ${me?.fullName ?? 'a teammate'}, ${role}. It is ${when} (${tz}, UTC${offset}).`,
-      'Speak briefly and warmly: one or two short sentences at a time. Use first names. Never read out IDs other than task references like "DLG-12".',
+      first
+        ? `Be ${first}'s personal assistant, like Siri: warm, quick and personal. Call them "${first}" when you acknowledge a request or confirm something ("Okay ${first}, I heard you."), but not in every sentence.`
+        : '',
+      'Always answer out loud. Speak briefly: one or two short sentences at a time. Use first names. Never read out IDs other than task references like "DLG-12".',
+      'A message in [square brackets] comes from Delegate, not from the person: do what it says and never read it out.',
       `You can look at the board, find tasks, give out tasks, move tasks along, reassign, recall earlier tasks to today and leave messages: only what ${me?.fullName.split(' ')[0] ?? 'they'} may do in Delegate. If a tool says no, explain simply.`,
       'Before changing anything, read the details back in one short sentence and ask "Shall I?". Call the tool with confirmed=true only after a clear yes. Never invent people, tasks or numbers: look them up with the tools.',
       `When giving out a task, judge its size: ${sizes}. If no deadline was given, suggest one from the size: Quick in 2 hours, Small in 4 hours, Medium today at 18:00 (tomorrow at 12:00 if that's under 3 hours away), Large tomorrow at 18:00, Huge in 3 days at 18:00. Pass deadlines as ISO 8601 with the offset ${offset}.`,

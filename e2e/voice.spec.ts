@@ -16,6 +16,9 @@ test.describe('Voice assistant', () => {
 
     const panel = page.getByTestId('voice-panel');
     await expect(panel).toBeVisible();
+    // Like Siri, it answers first, by name, out loud.
+    await expect(panel).toContainText('Hi Ada, what can I do for you?');
+    await expect(page.getByTestId('voice-status')).toHaveText('Speaking');
     await expect(panel).toContainText('Give Maya a quick task to call the venue');
     await expect(page.getByTestId('voice-action')).toContainText(/Created DLG-\d+ “Call the venue” for Maya Chen, Quick/);
     await expect(panel).toContainText('Done. Maya has it.');
@@ -26,12 +29,17 @@ test.describe('Voice assistant', () => {
     await expect(page.getByTestId('lane-open').locator(card(page, 'Call the venue'))).toContainText('Maya');
 
     // Google saw a locked, one-use pass for this workspace's assistant, and Delegate's answer.
-    const state = (await (await request.get(`${MOCK}/state`)).json()) as { tokens: Array<{ request: { uses: number; bidiGenerateContentSetup: { systemInstruction: { parts: Array<{ text: string }> } } } }>; sessions: Array<{ audioChunks: number; toolResponses: Array<{ id: string; response: { ok: boolean } }> }> };
+    const state = (await (await request.get(`${MOCK}/state`)).json()) as { tokens: Array<{ request: { uses: number; bidiGenerateContentSetup: { systemInstruction: { parts: Array<{ text: string }> } } } }>; sessions: Array<{ audioChunks: number; silentChunks: number; texts: string[]; toolResponses: Array<{ id: string; response: { ok: boolean } }> }> };
     const last = state.tokens[state.tokens.length - 1]!.request;
     expect(last.uses).toBe(1);
     expect(last.bidiGenerateContentSetup.systemInstruction.parts[0]!.text).toContain('Hey Lumen & Co.');
     const session = state.sessions[state.sessions.length - 1]!;
     expect(session.audioChunks).toBeGreaterThanOrEqual(3); // the microphone was streamed
+    expect(session.texts[0]).toContain('Ada just said "Hey Lumen & Co."');
+    // The 1.5 s greeting really played, and the microphone stayed shut meanwhile (no hearing itself).
+    expect(session.silentChunks).toBeGreaterThanOrEqual(12);
+    await expect(page.getByTestId('voice-unmute')).toHaveCount(0);
+    await expect(page.getByTestId('voice-no-audio')).toHaveCount(0);
     expect(session.toolResponses.find((r) => r.id === 'c1')?.response.ok).toBe(true);
   });
 
@@ -50,6 +58,13 @@ test.describe('Voice assistant', () => {
     await expect(toggle).toContainText('“Hey Flag of Jesus”');
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-checked', 'true');
+    // The same switch sits on the settings card, for this device.
+    await page.keyboard.press('Escape');
+    await expect(cardEl.getByTestId('assistant-wake')).toBeChecked();
+    await cardEl.getByTestId('assistant-wake').uncheck();
+    await page.locator('[data-testid="user-menu"]:visible').first().click();
+    await expect(toggle).toHaveAttribute('aria-checked', 'false');
+    await page.keyboard.press('Escape');
 
     // Staff can talk to it too (with their own permissions); only the owner sets it up.
     await loginAs(page, 'demo-tunde');

@@ -1,6 +1,7 @@
 // A local stand-in for Gemini Live, for end-to-end tests of the voice assistant.
 // It hands out passes, accepts the browser's WebSocket, and plays one scripted conversation:
-// the person asks for a task, "Gemini" calls create_task, confirms out loud, then says goodbye.
+// it greets the person by name (with real sound), the person asks for a task, "Gemini" calls
+// create_task, confirms out loud, then says goodbye.
 import http from 'node:http';
 import { WebSocketServer } from 'ws';
 
@@ -9,6 +10,15 @@ const state = { tokens: [], sessions: [] };
 let n = 0;
 
 const silence = (ms) => Buffer.alloc(Math.round(24000 * (ms / 1000)) * 2).toString('base64');
+/** A 440 Hz tone as 24 kHz 16-bit PCM: something that really has to be played. */
+function tone(ms) {
+  const n = Math.round(24000 * (ms / 1000));
+  const b = Buffer.alloc(n * 2);
+  for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(Math.sin((2 * Math.PI * 440 * i) / 24000) * 6000), i * 2);
+  return b;
+}
+const GREETING_MS = 1500;
+const isSilent = (b64) => Buffer.from(b64, 'base64').every((x) => x === 0);
 
 const server = http.createServer((req, res) => {
   let body = '';
@@ -48,10 +58,12 @@ server.on('upgrade', (req, socket, head) => {
 });
 
 function converse(ws, token) {
-  const session = { token, setup: null, audioChunks: 0, toolResponses: [] };
+  const session = { token, setup: null, audioChunks: 0, silentChunks: 0, texts: [], toolResponses: [] };
   state.sessions.push(session);
   const send = (m) => ws.readyState === 1 && ws.send(JSON.stringify(m));
   let asked = false;
+  let greetedAt = 0;
+  let heardAfterGreeting = 0;
   ws.on('message', (raw) => {
     const msg = JSON.parse(String(raw));
     if (msg.setup) {
@@ -59,10 +71,23 @@ function converse(ws, token) {
       send({ setupComplete: {} });
       return;
     }
+    if (msg.realtimeInput?.text) {
+      session.texts.push(msg.realtimeInput.text);
+      // The greeting, spoken (split at an odd byte, as real streams can be).
+      const pcm = tone(GREETING_MS);
+      send({ serverContent: { outputTranscription: { text: 'Hi Ada, what can I do for you?' } } });
+      send({ serverContent: { modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data: pcm.subarray(0, 24001).toString('base64') } }] } } });
+      send({ serverContent: { modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data: pcm.subarray(24001).toString('base64') } }] } } });
+      send({ serverContent: { turnComplete: true } });
+      greetedAt = Date.now();
+      return;
+    }
     if (msg.realtimeInput?.audio) {
       session.audioChunks++;
-      // After a little speech, "hear" a request and act on it.
-      if (session.audioChunks >= 3 && !asked) {
+      if (isSilent(msg.realtimeInput.audio.data)) session.silentChunks++;
+      else if (greetedAt && Date.now() > greetedAt + GREETING_MS + 600) heardAfterGreeting++;
+      // Once it has finished greeting and the person speaks, "hear" a request and act on it.
+      if (heardAfterGreeting >= 3 && !asked) {
         asked = true;
         send({ serverContent: { inputTranscription: { text: 'Give Maya a quick task to call the venue' } } });
         send({ toolCall: { functionCalls: [{ id: 'c1', name: 'create_task', args: { title: 'Call the venue', assignee: 'Maya', size: 'xs', confirmed: true } }] } });

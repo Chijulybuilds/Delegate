@@ -60,6 +60,9 @@ describe('voice assistant: sessions', () => {
     expect(instructions).toContain('"Lumi"');
     expect(instructions).toContain('Hey Lumi');
     expect(instructions).toContain('Ada Okafor');
+    // Personal, like Siri: it greets the person by name first and uses their name when confirming.
+    expect(res.body.greeting).toMatch(/^\[Ada just said "Hey Lumi"\..*Hi Ada, what can I do for you\?/);
+    expect(instructions).toContain('Okay Ada, I heard you.');
     expect(setupMsg.tools[0].functionDeclarations.map((f: { name: string }) => f.name)).toEqual(
       expect.arrayContaining(['create_task', 'change_task', 'reassign_task', 'recall_task', 'board_overview', 'end_conversation']),
     );
@@ -166,5 +169,20 @@ describe('the wake phrase', () => {
     expect(wakePhraseMatches('hey can you flag this', 'Flag of Jesus')).toBe(false);
     expect(wakePhraseMatches('hey siri', 'Flag of Jesus')).toBe(false);
     expect(wakePhraseMatches('hey delegate', 'Delegate')).toBe(true);
+    // The name as one joined-up word, the way this workspace typed it.
+    expect(wakePhraseMatches('Hey flag of Jesus', 'FlagUpJesus')).toBe(true);
+    expect(wakePhraseMatches('hey flag up jesus', 'FlagUpJesus')).toBe(true);
+    expect(wakePhraseMatches('hi flagupjesus', 'FlagUpJesus')).toBe(true);
+    expect(wakePhraseMatches('flag up jesus', 'FlagUpJesus')).toBe(false);
+  });
+});
+
+describe('how names are said', () => {
+  it('splits joined-up names so the voice says them naturally', async () => {
+    const { spokenName, greetingFor } = await import('../src/services/voice.js');
+    expect(spokenName('FlagUpJesus')).toBe('Flag Up Jesus');
+    expect(spokenName('Lumen & Co.')).toBe('Lumen & Co.');
+    expect(spokenName('Team42')).toBe('Team 42');
+    expect(greetingFor('FlagUpJesus', 'Prince')).toContain('Prince just said "Hey Flag Up Jesus"');
   });
 });

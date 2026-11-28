@@ -9,7 +9,7 @@ import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { chime, PcmPlayer } from './audio';
 import { LiveConversation, type LivePhase, type LiveSessionInfo } from './live';
-import { onTalkRequest, setHandsFree, useHandsFree } from './prefs';
+import { enableHandsFree, onTalkRequest, setHandsFree, useHandsFree } from './prefs';
 import { WakeWordListener, wakeWordSupported, type WakeState } from './wake';
 
 /**
@@ -43,6 +43,8 @@ export function VoiceAssistant() {
   const [open, setOpen] = useState(false);
   const [wake, setWake] = useState<WakeState>('off');
   const [needsTap, setNeedsTap] = useState(false);
+  /** Why the answer can't be heard, if it can't: the browser holds sound back, or none came. */
+  const [sound, setSound] = useState<'ok' | 'blocked' | 'no-audio'>('ok');
   const [level, setLevel] = useState(0);
   const conv = useRef<LiveConversation | null>(null);
   const player = useRef<PcmPlayer>(new PcmPlayer());
@@ -58,6 +60,7 @@ export function VoiceAssistant() {
     if (conv.current) return;
     if (closeTimer.current) clearTimeout(closeTimer.current);
     setNeedsTap(false);
+    setSound('ok');
     setOpen(true);
     setLines([]);
     setActions([]);
@@ -82,6 +85,7 @@ export function VoiceAssistant() {
             setActions((prev) => [...prev, { text, ok }].slice(-4));
             if (ok) invalidate();
           },
+          problem: (kind) => setSound((s) => (s === 'blocked' ? s : kind)),
           ended: (reason, message) => {
             conv.current = null;
             setPhase('idle');
@@ -199,6 +203,23 @@ export function VoiceAssistant() {
                   </p>
                 ))
               )}
+              {sound === 'blocked' && (
+                <button
+                  onClick={() => {
+                    player.current.unlock();
+                    setSound('ok');
+                  }}
+                  className="w-full rounded-2xl bg-ink px-4 py-3 text-sm font-medium text-milk"
+                  data-testid="voice-unmute"
+                >
+                  Your browser is holding my voice back. Tap here to hear me.
+                </button>
+              )}
+              {sound === 'no-audio' && (
+                <p className="rounded-xl bg-s-open-soft px-3 py-2 text-[0.8125rem] text-s-open-ink" data-testid="voice-no-audio">
+                  No sound came back for that answer, only words. Try again; if it keeps happening, tell the workspace owner.
+                </p>
+              )}
               {actions.map((a, i) => (
                 <p key={`a${i}`} className={cx('flex items-start gap-2 rounded-xl px-3 py-2 text-[0.8125rem]', a.ok ? 'bg-s-done-soft text-s-done-ink' : 'bg-s-open-soft text-s-open-ink')} data-testid="voice-action">
                   {a.ok ? <Check className="mt-0.5 size-3.5 shrink-0" /> : <X className="mt-0.5 size-3.5 shrink-0" />}
@@ -206,6 +227,13 @@ export function VoiceAssistant() {
                 </p>
               ))}
             </div>
+            {!active && !needsTap && !handsFree && wakeWordSupported() && (
+              <footer className="border-t border-line px-4 py-2.5">
+                <button onClick={() => void enableHandsFree()} className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-2 hover:text-ink" data-testid="voice-enable-wake">
+                  <Ear className="size-3.5" /> Wake me by voice: turn on “Hey {name}”
+                </button>
+              </footer>
+            )}
             {active && (
               <footer className="flex items-center justify-between gap-2 border-t border-line px-4 py-2.5">
                 <span className="text-xs text-faint">Say “thank you” when you’re done</span>
@@ -266,18 +294,7 @@ export function HandsFreeToggle({ name, className }: { name: string; className?:
       role="menuitemcheckbox"
       aria-checked={on}
       disabled={!supported}
-      onClick={async () => {
-        if (!on) {
-          try {
-            // Ask for the microphone now, while the person is clicking.
-            const s = await navigator.mediaDevices.getUserMedia({ audio: true });
-            s.getTracks().forEach((t) => t.stop());
-          } catch {
-            return;
-          }
-        }
-        setHandsFree(!on);
-      }}
+      onClick={() => (on ? setHandsFree(false) : void enableHandsFree())}
       className={cx('mx-1 mt-1.5 flex w-[calc(100%-8px)] items-center gap-3 rounded-xl px-2.5 py-2 text-left text-sm text-ink-2 outline-none transition-colors hover:bg-ink/[0.05] hover:text-ink focus-visible:bg-ink/[0.05] disabled:opacity-50', className)}
       title={supported ? undefined : 'Hands-free needs Chrome or Edge. You can still tap the round button to talk.'}
       data-testid="hands-free-toggle"

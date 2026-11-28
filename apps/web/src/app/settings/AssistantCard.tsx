@@ -1,12 +1,13 @@
 import { ASSISTANT_VOICES, assistantNameOf, type AssistantVoice } from '@delegate/shared';
 import { useQueryClient } from '@tanstack/react-query';
-import { Mic } from 'lucide-react';
+import { Ear, Mic } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useToast } from '../../components/Toast';
 import { Button, Card, Field, Input, Select } from '../../components/ui';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
-import { requestTalk } from '../../voice/prefs';
+import { enableHandsFree, requestTalk, setHandsFree, useHandsFree } from '../../voice/prefs';
+import { wakeWordSupported } from '../../voice/wake';
 import type { WorkspaceData } from '../data';
 
 /** The voice assistant: what the team calls it ("Hey …"), its voice, and whether it's on. The owner sets it up. */
@@ -19,6 +20,8 @@ export function AssistantCard({ ws }: { ws: WorkspaceData }) {
   const [voice, setVoice] = useState<AssistantVoice>(current?.voice ?? 'Kore');
   const [enabled, setEnabled] = useState(current?.enabled !== false);
   const [busy, setBusy] = useState(false);
+  const handsFree = useHandsFree();
+  const canWake = wakeWordSupported();
   const isOwner = ws.me.role === 'owner';
   const said = name.trim() || ws.org.name;
 
@@ -45,7 +48,7 @@ export function AssistantCard({ ws }: { ws: WorkspaceData }) {
         <h2 className="text-[0.9375rem] font-medium">Voice assistant</h2>
       </div>
       <p className="mt-2 text-sm text-mute">
-        Talk to Delegate: give out tasks, move them along, ask what’s overdue. Tap the round button, or turn on “Hey {assistantNameOf(ws.org)}” in your menu to talk hands-free while Delegate is open.
+        Talk to Delegate: give out tasks, move them along, ask what’s overdue. Tap the round button, or just say “Hey {assistantNameOf(ws.org)}” once you’ve turned on wake by voice below.
       </p>
       {!config?.voiceAssistant ? (
         <p className="mt-4 rounded-2xl border border-s-active/40 bg-s-active-soft px-4 py-3 text-sm text-s-active-ink" data-testid="assistant-not-configured">
@@ -70,6 +73,27 @@ export function AssistantCard({ ws }: { ws: WorkspaceData }) {
             <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} disabled={!isOwner} className="size-4 accent-[var(--color-ink)]" data-testid="assistant-enabled" />
             On for everyone in this workspace
           </label>
+          {current?.enabled !== false && (
+            <div className="rounded-2xl border border-line px-4 py-3">
+              <label className="flex items-center gap-3 text-sm">
+                <input
+                  type="checkbox"
+                  checked={handsFree}
+                  disabled={!canWake}
+                  onChange={(e) => (e.target.checked ? void enableHandsFree() : setHandsFree(false))}
+                  className="size-4 accent-[var(--color-ink)]"
+                  data-testid="assistant-wake"
+                />
+                <Ear className="size-4 text-mute" />
+                Wake by voice on this device: “Hey {assistantNameOf(ws.org)}”
+              </label>
+              <p className="mt-1.5 pl-7 text-xs text-faint">
+                {canWake
+                  ? 'Like Siri: say it and it answers. Works while Delegate is open on screen in Chrome or Edge. Everyone turns this on for their own device.'
+                  : 'This browser can’t listen for a wake word. Use Chrome or Edge, or tap the round button.'}
+              </p>
+            </div>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             {isOwner && (
               <Button type="submit" loading={busy} data-testid="assistant-save">

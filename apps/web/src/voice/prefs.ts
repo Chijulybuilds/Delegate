@@ -23,6 +23,18 @@ export function setHandsFree(on: boolean) {
   listeners.forEach((l) => l());
 }
 
+/** Turn on "Hey <name>" for this device, asking for the microphone while the person is clicking. */
+export async function enableHandsFree() {
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+    s.getTracks().forEach((t) => t.stop());
+  } catch {
+    return false;
+  }
+  setHandsFree(true);
+  return true;
+}
+
 export function useHandsFree() {
   return useSyncExternalStore(
     (cb) => {

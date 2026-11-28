@@ -16,6 +16,8 @@ export interface LiveSessionInfo {
   assistantName: string;
   setup: Record<string, unknown>;
   maxSeconds: number;
+  /** Sent as soon as the line is open, so the assistant speaks first ("Yes, Prince?"), like Siri. */
+  greeting?: string;
 }
 
 export type LivePhase = 'connecting' | 'listening' | 'thinking' | 'speaking' | 'ended';
@@ -27,6 +29,8 @@ export interface LiveEvents {
   /** The assistant took an action ("Created DLG-245 …") or tried and couldn't. */
   action: (summary: string, ok: boolean) => void;
   ended: (reason: 'goodbye' | 'quiet' | 'time' | 'closed' | 'error', message?: string) => void;
+  /** Something stops the answer being heard: the browser is holding sound back, or none came. */
+  problem: (kind: 'blocked' | 'no-audio') => void;
 }
 
 type Call = { id: string; name: string; args?: Record<string, unknown> };
@@ -47,6 +51,11 @@ type ServerMessage = {
 
 /** No speech either way for this long ends the conversation. */
 const QUIET_MS = 15_000;
+/** The microphone stays shut this long after the assistant stops talking (its last words echo). */
+const ECHO_TAIL_MS = 450;
+/** 100 ms of silence at 16 kHz, sent instead of the microphone while the assistant talks. */
+let SILENCE: string | null = null;
+const silence = () => (SILENCE ??= btoa(String.fromCharCode(...new Uint8Array(3200))));
 
 export class LiveConversation {
   private ws: WebSocket | null = null;
@@ -59,6 +68,8 @@ export class LiveConversation {
   private heard = '';
   private said = '';
   private ending = false;
+  private lastSpoke = 0;
+  private turnAudio = 0;
 
   constructor(
     private info: LiveSessionInfo,
@@ -68,6 +79,7 @@ export class LiveConversation {
     player?: PcmPlayer,
   ) {
     this.player = player ?? new PcmPlayer();
+    this.player.onBlocked = () => this.on.problem('blocked');
   }
 
   get micLevel() {
@@ -109,12 +121,19 @@ export class LiveConversation {
       this.lastActivity = Date.now();
       try {
         await this.mic.start((chunk) => {
-          if (this.ws?.readyState === WebSocket.OPEN && !this.ending) this.ws.send(JSON.stringify({ realtimeInput: { audio: { data: chunk, mimeType: 'audio/pcm;rate=16000' } } }));
+          if (this.ws?.readyState !== WebSocket.OPEN || this.ending) return;
+          // While it talks (and a moment after), it must not hear itself through the speakers:
+          // that would cut it off mid-sentence. Silence keeps the stream steady instead.
+          if (this.player.speaking) this.lastSpoke = Date.now();
+          const shut = Date.now() - this.lastSpoke < ECHO_TAIL_MS;
+          this.ws.send(JSON.stringify({ realtimeInput: { audio: { data: shut ? silence() : chunk, mimeType: 'audio/pcm;rate=16000' } } }));
         });
       } catch (e) {
         return this.finish('error', e instanceof MicError ? e.message : 'Couldn’t start the microphone on this device.');
       }
       this.on.phase('listening');
+      // Speak first, by name, the way "Hey Siri" answers.
+      if (this.info.greeting && this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ realtimeInput: { text: this.info.greeting } }));
       return;
     }
     const sc = msg.serverContent;
@@ -127,8 +146,10 @@ export class LiveConversation {
         this.on.phase('thinking');
       }
       for (const part of sc.modelTurn?.parts ?? []) {
-        if (part.inlineData?.data) {
+        if (part.inlineData?.data && (part.inlineData.mimeType ?? 'audio/pcm').startsWith('audio/')) {
           this.lastActivity = Date.now();
+          this.lastSpoke = Date.now();
+          this.turnAudio++;
           this.player.play(part.inlineData.data);
           this.on.phase('speaking');
         }
@@ -138,6 +159,8 @@ export class LiveConversation {
         this.on.caption('assistant', this.said.trim(), false);
       }
       if (sc.turnComplete) {
+        if (this.said.trim() && this.turnAudio === 0) this.on.problem('no-audio');
+        this.turnAudio = 0;
         if (this.heard.trim()) this.on.caption('you', this.heard.trim(), true);
         if (this.said.trim()) this.on.caption('assistant', this.said.trim(), true);
         this.heard = '';
