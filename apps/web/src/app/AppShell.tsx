@@ -9,6 +9,7 @@ import { timeAgo } from '../lib/format';
 import { playNotificationSound, primeSound } from '../lib/sound';
 import { useBoard, useMarkRead, useNotifications, useRealtimeHeartbeat, useWorkspace } from './data';
 import { UserMenu } from './UserMenu';
+import { VoiceAssistant } from '../voice/VoiceAssistant';
 
 const NAV = [
   { to: '/app', label: 'Today', icon: KanbanSquare, end: true },
@@ -157,6 +158,7 @@ export default function AppShell() {
           <Outlet />
         </motion.div>
       </main>
+      <VoiceAssistant />
 
       {/* Bottom tabs (mobile) */}
       <nav className="scrollbar-none fixed inset-x-0 bottom-0 z-30 flex overflow-x-auto border-t border-[var(--edge)] bar pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_20px_-10px_rgb(15_23_42/0.25)] lg:hidden" aria-label="Workspace">

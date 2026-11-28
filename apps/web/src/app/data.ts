@@ -117,7 +117,7 @@ export function useStandup() {
   return useQuery({ queryKey: ['standup'], queryFn: () => api.get<{ brief: StandupBrief; text: string }>('/standup') });
 }
 
-function useInvalidateWork() {
+export function useInvalidateWork() {
   const qc = useQueryClient();
   return (taskId?: string) => {
     qc.invalidateQueries({ queryKey: ['tasks'] });

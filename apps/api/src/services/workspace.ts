@@ -114,7 +114,7 @@ export class WorkspaceService {
 
   /* ------------------------------ Onboarding ------------------------------ */
 
-  async createWorkspace(user: Profile, input: { name: string; timezone?: string }): Promise<Organization> {
+  async createWorkspace(user: Profile, input: { name: string; timezone?: string; assistantName?: string }): Promise<Organization> {
     if (await this.store.getMembershipForUser(user.id)) throw conflict('You already belong to a workspace');
     const base = slugify(input.name);
     let slug = base;
@@ -125,7 +125,7 @@ export class WorkspaceService {
       slug,
       inviteCode: inviteCode(input.name),
       timezone: input.timezone || 'UTC',
-      settings: structuredClone(DEFAULT_ORG_SETTINGS),
+      settings: { ...structuredClone(DEFAULT_ORG_SETTINGS), assistant: { ...DEFAULT_ORG_SETTINGS.assistant, name: input.assistantName?.trim() ?? '' } },
     });
     const depts = await Promise.all(DEFAULT_DEPARTMENTS.map(([name, color]) => this.store.createDepartment({ orgId: org.id, name, color })));
     await this.store.addMember({ orgId: org.id, userId: user.id, role: 'owner', departmentId: depts[0]?.id ?? null });
@@ -180,6 +180,7 @@ export class WorkspaceService {
     if (!isManagerRole(ctx.role)) throw forbidden('Only managers can change workspace settings');
     if (patch.name !== undefined && ctx.role !== 'owner') throw forbidden('Only the owner can rename the workspace');
     if (patch.regenerateInvite && ctx.role !== 'owner') throw forbidden('Only the workspace owner can manage the invite code');
+    if (patch.settings?.assistant && ctx.role !== 'owner') throw forbidden('Only the workspace owner can set up the voice assistant');
     const org = await this.store.getOrg(ctx.orgId);
     if (!org) throw notFound('Workspace not found');
     if (patch.settings?.escalation?.enabled) await this.billing.require(ctx.orgId, 'escalations', 'Escalation alerts');
@@ -194,6 +195,7 @@ export class WorkspaceService {
               ...patch.settings,
               escalation: { ...org.settings.escalation, ...(patch.settings.escalation ?? {}) },
               digest: { ...org.settings.digest, ...(patch.settings.digest ?? {}) },
+              assistant: { ...org.settings.assistant, ...(patch.settings.assistant ?? {}) },
             },
           }
         : {}),

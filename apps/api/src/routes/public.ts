@@ -49,6 +49,7 @@ export function publicRoutes(deps: {
       },
       storage: config.supabase ? 'supabase' : 'api',
       emailOtpLength: config.emailOtpLength,
+      voiceAssistant: !!config.gemini,
     };
     res.json(body);
   });
@@ -107,7 +108,11 @@ export function publicRoutes(deps: {
 
   r.post('/onboarding/workspace', authed, authLimiter, async (req, res) => {
     const body = z
-      .object({ name: z.string().trim().min(2, 'Workspace name is too short').max(60), timezone: z.string().max(64).optional() })
+      .object({
+        name: z.string().trim().min(2, 'Workspace name is too short').max(60),
+        timezone: z.string().max(64).optional(),
+        assistantName: z.string().trim().max(40).optional(),
+      })
       .parse(req.body);
     const org = await workspace.createWorkspace(req.user!, body);
     res.status(201).json({ org });

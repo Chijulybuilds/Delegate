@@ -1,4 +1,4 @@
-import { isManagerRole } from '@delegate/shared';
+import { assistantNameOf, isManagerRole } from '@delegate/shared';
 import { BellRing, BellOff, ChevronsUpDown, CreditCard, DoorOpen, LogOut, Monitor, Moon, Settings, Sun, UserRound, type LucideIcon } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useCallback, useId, useRef, useState, type KeyboardEvent } from 'react';
@@ -8,6 +8,7 @@ import { Avatar, cx } from '../components/ui';
 import { useAuth } from '../lib/auth';
 import { setSoundOn, useSoundOn } from '../lib/sound';
 import { setThemePref, useThemePref, type ThemePref } from '../lib/theme';
+import { HandsFreeToggle } from '../voice/VoiceAssistant';
 import type { WorkspaceData } from './data';
 
 const THEMES: Array<{ value: ThemePref; label: string; icon: LucideIcon }> = [
@@ -23,7 +24,7 @@ const ROLE = { owner: 'Owner', manager: 'Manager', member: 'Staff' } as const;
  * `variant="avatar"` the round avatar in the phone header.
  */
 export function UserMenu({ ws, variant }: { ws: WorkspaceData; variant: 'sidebar' | 'avatar' }) {
-  const { me, signOut } = useAuth();
+  const { me, signOut, config } = useAuth();
   const { pref } = useThemePref();
   const sound = useSoundOn();
   const navigate = useNavigate();
@@ -144,6 +145,7 @@ export function UserMenu({ ws, variant }: { ws: WorkspaceData; variant: 'sidebar
               <motion.span className="absolute top-0.5 size-4 rounded-full bg-paper shadow" animate={{ left: sound ? 18 : 2 }} transition={{ type: 'spring', stiffness: 600, damping: 32 }} />
             </span>
           </button>
+          {config?.voiceAssistant && ws.org.settings.assistant?.enabled !== false && <HandsFreeToggle name={assistantNameOf(ws.org)} />}
 
           <div className="mt-1.5 border-t border-line pt-1.5" onMouseLeave={() => setHover(null)}>
             {items.map((it) => (

@@ -15,9 +15,11 @@ import { hookRoutes } from './routes/hooks.js';
 import { AccountService } from './services/account.js';
 import { publicRoutes } from './routes/public.js';
 import { oauthRoutes, saasRoutes } from './routes/saas.js';
+import { voiceRoutes } from './routes/voice.js';
 import { workspaceRoutes } from './routes/workspace.js';
 import { AdminService } from './services/admin.js';
 import { createSizer, disabledVerifier, type ProofVerifier, type TaskSizer } from './services/ai.js';
+import { VoiceService } from './services/voice.js';
 import { AutomationService } from './services/automation.js';
 import { BillingService } from './services/billing.js';
 import type { Http } from './services/channels.js';
@@ -69,7 +71,8 @@ export function createServices(deps: AppDeps) {
   const admin = new AdminService(store);
   const account = new AccountService(store, billing);
   const sizer = deps.sizer ?? createSizer(config);
-  return { secrets, billing, notifier, drive, workspace, commands, integrations, metrics, automation, admin, mailer, ai, account, sizer };
+  const voice = new VoiceService({ config, store, workspace, metrics, http });
+  return { secrets, billing, notifier, drive, workspace, commands, integrations, metrics, automation, admin, mailer, ai, account, sizer, voice };
 }
 
 export function createApp(deps: AppDeps): Express & { services: Services } {
@@ -96,6 +99,8 @@ export function createApp(deps: AppDeps): Express & { services: Services } {
             "'self'",
             ...(supabaseOrigin ? [supabaseOrigin, supabaseOrigin.replace(/^https/, 'wss')] : []),
             ...(config.google ? ['https://www.googleapis.com', 'https://content.googleapis.com', 'https://accounts.google.com'] : []),
+            // The voice assistant talks to Gemini Live directly from the browser.
+            ...(config.gemini ? [new URL(config.gemini.liveUrl).origin.replace(/^http/, 'ws')] : []),
           ],
           frameSrc: config.google ? ['https://docs.google.com', 'https://accounts.google.com', 'https://content.googleapis.com'] : ["'none'"],
           frameAncestors: ["'none'"],
@@ -174,6 +179,7 @@ export function createApp(deps: AppDeps): Express & { services: Services } {
   member.use(requireUser(store, verifier), requireMember(store));
   member.use(saasRoutes({ store, billing: s.billing, integrations: s.integrations, automation: s.automation, workspace: s.workspace, drive: s.drive }));
   member.use(workspaceRoutes({ store, workspace: s.workspace, metrics: s.metrics, billing: s.billing, account: s.account, sizer: s.sizer }));
+  member.use(voiceRoutes(s.voice));
   app.use('/api', member);
   app.use('/api', notFoundHandler);
 
