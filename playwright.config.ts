@@ -26,11 +26,12 @@ export default defineConfig({
     video: 'off',
   },
   projects: [
-    { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } }, testIgnore: /mobile\.spec\.ts|voice\.spec\.ts/ },
+    { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } }, testIgnore: /mobile\.spec\.ts|voice\.spec\.ts|beta\.spec\.ts/ },
     { name: 'mobile', use: { ...devices['Pixel 7'] }, testMatch: /mobile\.spec\.ts/ },
     {
       name: 'voice',
-      testMatch: /voice\.spec\.ts/,
+      // Also the free-beta checks: this server keeps billing at its default (off).
+      testMatch: /voice\.spec\.ts|beta\.spec\.ts/,
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1440, height: 900 },
@@ -96,6 +97,8 @@ export default defineConfig({
       // Deterministic runs: automations only fire when a test asks for them.
       INTERNAL_SCHEDULER: 'false',
       GEMINI_API_KEY: '',
+      // The billing tests need paid plans switched on; the voice server keeps the default (free beta).
+      BILLING_ENABLED: 'true',
     },
   },
   ],

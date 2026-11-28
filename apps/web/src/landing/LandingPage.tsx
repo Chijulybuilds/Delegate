@@ -15,6 +15,7 @@ import { AnimatePresence, motion, useMotionValueEvent, useScroll, useTransform, 
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Button, cx, EASE, Logo, Pill } from '../components/ui';
+import { useAuth } from '../lib/auth';
 import { mailto } from '../lib/site';
 import { BoardPreview } from './BoardPreview';
 import { PhoneStage, useHowStep } from './PhoneStage';
@@ -303,6 +304,8 @@ const PLANS = [
 ];
 
 function Pricing() {
+  // While billing is switched off (the beta) nobody pays: say so, and don't offer a "trial".
+  const beta = useAuth().config?.billing.enabled === false;
   return (
     <section id="pricing" className="relative py-28 md:py-36">
       <div className="mx-auto max-w-[1100px] px-4 sm:px-8">
@@ -311,6 +314,11 @@ function Pricing() {
           <h2 className="mx-auto mt-3 max-w-3xl text-[clamp(2rem,4.2vw,3.6rem)] font-medium leading-[1] tracking-display">
             <span className="text-[#6d6d66]">Simple pricing</span> that scales with your team.
           </h2>
+          {beta && (
+            <p className="mx-auto mt-5 inline-flex rounded-full border border-line bg-paper px-4 py-1.5 text-sm text-ink-2" data-testid="beta-note">
+              Free while we’re in beta: every Team feature, no card needed.
+            </p>
+          )}
         </Reveal>
         <div className="mt-14 grid gap-3 md:grid-cols-3">
           {PLANS.map((p, i) => (
@@ -341,7 +349,7 @@ function Pricing() {
                   ) : (
                     <Link to="/login?intent=signup">
                       <Button variant={p.featured ? 'soft' : 'primary'} className="w-full">
-                        {p.cta}
+                        {beta && p.name === 'Team' ? 'Start free' : p.cta}
                       </Button>
                     </Link>
                   )}

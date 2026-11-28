@@ -39,7 +39,7 @@ export function UserMenu({ ws, variant }: { ws: WorkspaceData; variant: 'sidebar
   const items: Array<{ id: string; label: string; icon: LucideIcon; run: () => void; danger?: boolean }> = [
     { id: 'account', label: 'Account & WhatsApp', icon: UserRound, run: () => navigate('/app/settings?tab=account') },
     { id: 'settings', label: 'Workspace settings', icon: Settings, run: () => navigate('/app/settings') },
-    ...(manager ? [{ id: 'billing', label: 'Plan & billing', icon: CreditCard, run: () => navigate('/app/settings?tab=billing') }] : []),
+    ...(manager && config?.billing.enabled !== false ? [{ id: 'billing', label: 'Plan & billing', icon: CreditCard, run: () => navigate('/app/settings?tab=billing') }] : []),
     { id: 'leave', label: 'Leave or delete account', icon: DoorOpen, run: () => navigate('/app/settings?tab=account&danger=show') },
     { id: 'signout', label: 'Sign out', icon: LogOut, run: () => void signOut(), danger: true },
   ];

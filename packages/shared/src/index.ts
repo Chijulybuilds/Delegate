@@ -388,7 +388,8 @@ export interface AppConfig {
   supabaseAnonKey: string | null;
   aiVerification: boolean;
   version: string;
-  billing: { stripe: boolean; paystack: boolean; demoCheckout: boolean };
+  /** `enabled` false = the beta: no plans, no payments, everything included. */
+  billing: { enabled: boolean; stripe: boolean; paystack: boolean; demoCheckout: boolean };
   integrations: {
     slack: boolean;
     whatsapp: { enabled: boolean; businessNumber: string | null; simulator: boolean };
@@ -694,6 +695,24 @@ export interface Entitlements {
   maxPlaybooks: number | null;
   velocityDays: number;
   features: Record<Feature, boolean>;
+  /** Billing is switched off (the beta): everything is included and nobody is asked to pay. */
+  freeBeta: boolean;
+}
+
+/** While billing is off: the full Team plan for every workspace, with no trial clock. */
+export function betaEntitlements(sub: Subscription | null): Entitlements {
+  const team = PLANS.team;
+  return {
+    plan: 'team',
+    effectivePlan: 'team',
+    status: sub?.status ?? 'none',
+    trialDaysLeft: null,
+    maxMembers: team.maxMembers,
+    maxPlaybooks: team.maxPlaybooks,
+    velocityDays: team.velocityDays,
+    features: team.features,
+    freeBeta: true,
+  };
 }
 
 export function entitlementsFor(sub: Subscription | null, now = new Date()): Entitlements {
@@ -717,6 +736,7 @@ export function entitlementsFor(sub: Subscription | null, now = new Date()): Ent
     maxPlaybooks: def.maxPlaybooks,
     velocityDays: def.velocityDays,
     features: def.features,
+    freeBeta: false,
   };
 }
 

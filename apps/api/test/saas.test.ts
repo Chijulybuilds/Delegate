@@ -31,7 +31,8 @@ function fakeHttp(routes: Route[] = []) {
   return { http, calls };
 }
 
-const BASE: Partial<Record<keyof Env, string>> = { NODE_ENV: 'test', SUPABASE_URL: '', ADMIN_EMAIL: '', CRON_SECRET: 'cron-secret', PUBLIC_APP_URL: 'https://app.delegate.test' };
+// These tests cover paid plans, so billing is switched on (it's off by default during the beta).
+const BASE: Partial<Record<keyof Env, string>> = { NODE_ENV: 'test', SUPABASE_URL: '', ADMIN_EMAIL: '', CRON_SECRET: 'cron-secret', PUBLIC_APP_URL: 'https://app.delegate.test', BILLING_ENABLED: 'true' };
 
 let store: MemoryStore;
 beforeEach(async () => {
@@ -184,6 +185,33 @@ describe('billing & plans', () => {
     const created = JSON.stringify({ event: 'subscription.create', data: { subscription_code: 'SUB_xyz', status: 'active', next_payment_date: '2026-12-12T08:00:00.000Z', customer: { customer_code: 'CUS_abc' } } });
     await request(app).post('/api/hooks/paystack').set('x-paystack-signature', sign(created)).set('content-type', 'application/json').send(created).expect(200);
     expect(store.subscriptions.get(orgId())).toMatchObject({ status: 'active', provider: 'paystack', providerSubscriptionId: 'SUB_xyz', providerCustomerId: 'CUS_abc' });
+  });
+});
+
+describe('billing switched off (the beta)', () => {
+  it('gives every workspace the full Team plan with no trial clock and refuses payments', async () => {
+    const { app } = build({ BILLING_ENABLED: '' });
+    const config = (await request(app).get('/api/config').expect(200)).body;
+    expect(config.billing.enabled).toBe(false);
+
+    const founder = await newUserToken(app, 'founder@beta.example', 'Founder');
+    await request(app).post('/api/onboarding/workspace').set(auth(founder)).send({ name: 'Beta Co' }).expect(201);
+    const beta = [...store.orgs.values()].find((o) => o.name === 'Beta Co')!;
+    // Even a long-expired trial changes nothing while billing is off.
+    store.subscriptions.get(beta.id)!.trialEndsAt = new Date(Date.now() - 30 * 86_400_000).toISOString();
+    const billing = (await request(app).get('/api/billing').set(auth(founder)).expect(200)).body;
+    expect(billing.entitlements).toMatchObject({ effectivePlan: 'team', freeBeta: true, trialDaysLeft: null, maxMembers: null });
+
+    // Nobody can be sent to pay.
+    await request(app).post('/api/billing/checkout').set(auth(founder)).send({ provider: 'stripe' }).expect(403);
+    await request(app).post('/api/billing/checkout').set(auth(founder)).send({ provider: 'paystack' }).expect(403);
+    await request(app).post('/api/billing/demo-complete').set(auth(founder)).send({ provider: 'paystack' }).expect(403);
+
+    // And there's no five-person cap.
+    for (let i = 0; i < 6; i++) {
+      const t = await newUserToken(app, `b${i}@beta.example`, `Beta ${i}`);
+      await request(app).post('/api/onboarding/join').set(auth(t)).send({ code: beta.inviteCode }).expect(201);
+    }
   });
 });
 

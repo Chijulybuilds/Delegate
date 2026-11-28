@@ -1,5 +1,6 @@
 import Stripe from 'stripe';
 import {
+  betaEntitlements,
   entitlementsFor,
   TRIAL_DAYS,
   type BillingOverview,
@@ -10,7 +11,7 @@ import {
 } from '@delegate/shared';
 import type { AppConfig } from '../config.js';
 import { hmac, safeEqual } from '../lib/crypto.js';
-import { badRequest, HttpError } from '../lib/errors.js';
+import { badRequest, forbidden, HttpError } from '../lib/errors.js';
 import type { Store } from '../store/types.js';
 import type { Http } from './channels.js';
 
@@ -67,8 +68,17 @@ export class BillingService {
     return (await this.store.getSubscription(orgId)) ?? (await this.store.upsertSubscription(trialSubscription(orgId)));
   }
 
+  /** Billing switched off (the beta): everything included, nothing to pay, no trial clock. */
+  get enabled() {
+    return this.config.billingEnabled;
+  }
+  private assertEnabled() {
+    if (!this.enabled) throw forbidden('Delegate is free during the beta: there is nothing to pay.');
+  }
+
   async entitlements(orgId: string): Promise<Entitlements> {
-    return entitlementsFor(await this.subscription(orgId));
+    const sub = await this.subscription(orgId);
+    return this.enabled ? entitlementsFor(sub) : betaEntitlements(sub);
   }
 
   /** Throws 402 when the workspace's current plan lacks a feature. */
@@ -83,7 +93,7 @@ export class BillingService {
     const members = (await this.store.listMemberships(orgId)).length;
     return {
       subscription,
-      entitlements: entitlementsFor(subscription),
+      entitlements: this.enabled ? entitlementsFor(subscription) : betaEntitlements(subscription),
       members,
       prices: { team: { usd: this.config.prices.teamUsd, ngn: this.config.prices.teamNgn } },
       providers: { stripe: !!this.stripe, paystack: !!this.config.paystack, demoCheckout: this.config.simulateProviders },
@@ -93,6 +103,7 @@ export class BillingService {
   /* ------------------------------------------------------------------------- checkout */
 
   async checkout(input: { orgId: string; email: string; provider: BillingProvider }): Promise<{ url: string }> {
+    this.assertEnabled();
     const seats = Math.max(1, (await this.store.listMemberships(input.orgId)).length);
     const sub = await this.subscription(input.orgId);
     const back = `${this.appUrl()}/app/settings?tab=billing`;
@@ -134,6 +145,7 @@ export class BillingService {
 
   /** Demo workspace only: completes a simulated checkout so the full flow can be explored. */
   async completeDemoCheckout(orgId: string, provider: BillingProvider) {
+    this.assertEnabled();
     if (!this.config.simulateProviders) throw new HttpError(404, 'Not found', 'not_found');
     const seats = Math.max(1, (await this.store.listMemberships(orgId)).length);
     await this.save(orgId, {
@@ -151,6 +163,7 @@ export class BillingService {
   }
 
   async portal(orgId: string): Promise<{ url: string }> {
+    this.assertEnabled();
     const sub = await this.subscription(orgId);
     if (sub.provider === 'stripe' && this.stripe && sub.providerCustomerId) {
       const session = await this.stripe.billingPortal.sessions.create({ customer: sub.providerCustomerId, return_url: `${this.appUrl()}/app/settings?tab=billing` });
@@ -269,6 +282,7 @@ export class BillingService {
 
   /** Redirect fallback: confirms a transaction straight from Paystack so the UI updates instantly. */
   async verifyPaystack(orgId: string, reference: string) {
+    this.assertEnabled();
     if (!this.config.paystack) throw badRequest('Paystack is not configured');
     const tx = await this.paystack<Record<string, any>>('GET', `/transaction/verify/${encodeURIComponent(reference)}`);
     const meta = parseMeta(tx.metadata);

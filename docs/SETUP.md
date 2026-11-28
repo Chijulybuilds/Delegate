@@ -15,14 +15,16 @@ This takes you from a fresh clone to a real product: Google sign-in, a Supabase 
 | Supabase | Database, Google sign-in, file storage | **Yes** | Free tier |
 | Google Cloud | "Continue with Google", Drive proof | **Yes** (sign-in) | Free |
 | Vercel | Hosting the app + API | **Yes** (or Hostinger) | Free (Hobby) |
-| Stripe | Card payments worldwide | One of Stripe / Paystack | Per transaction |
-| Paystack | ₦ cards, bank transfer, USSD | One of Stripe / Paystack | Per transaction |
+| Stripe | Card payments worldwide | When you start charging (`BILLING_ENABLED=true`) | Per transaction |
+| Paystack | ₦ cards, bank transfer, USSD | When you start charging (`BILLING_ENABLED=true`) | Per transaction |
 | Slack | Slack notifications + `/delegate` | Optional | Free |
 | Microsoft Teams | Teams notifications + `@Delegate` | Optional | Free (uses your Microsoft 365) |
 | Meta (WhatsApp) | WhatsApp tasks, reminders, quick actions | Optional | Per message (Meta pricing) |
 | GitHub | Auto-proof from merged PRs | Optional | Free |
 | Resend | Morning brief by email | Optional | Free tier |
 | Anthropic | AI proof checks | Optional | Pay as you go |
+
+**Billing is off until you switch it on.** While `BILLING_ENABLED` isn't `true`, every workspace gets the full Team plan for free: no trial countdown, no Billing tab, and payments are refused. Add `BILLING_ENABLED=true` in Vercel (and redeploy) when you're ready to charge; trials and plans then work as described in [INTEGRATIONS.md](INTEGRATIONS.md).
 
 ---
 
@@ -303,7 +305,7 @@ npm test
 
 runs the API suite (45 tests):
 - the state machine, permissions, tenant isolation and admin separation
-- billing: trial, Starter limits, Stripe and Paystack webhook signatures and replays
+- billing: the free beta (billing off), trial, Starter limits, Stripe and Paystack webhook signatures and replays
 - Slack, Teams, WhatsApp and GitHub webhooks, including forged-signature rejection
 - escalations, playbooks, the morning brief, the cron endpoint and Drive verification
 

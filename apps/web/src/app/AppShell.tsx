@@ -191,6 +191,15 @@ function PlanCard() {
   const ent = ws.data?.entitlements;
   // Staff never deal with billing — keep their sidebar quiet.
   if (!ent || !isManagerRole(ws.data?.me.role)) return null;
+  // The beta: everything is included and nobody pays, so there's no plan to choose.
+  if (ent.freeBeta) {
+    return (
+      <span className="mt-6 block rounded-2xl border border-dashed border-line-2 px-3 py-2.5 text-xs text-mute" data-testid="plan-card">
+        <span className="font-medium text-ink-2">Free during the beta</span>
+        <span className="mt-0.5 block">Every feature included</span>
+      </span>
+    );
+  }
   const label = ent.status === 'trialing' ? `Team trial · ${ent.trialDaysLeft}d left` : ent.effectivePlan === 'starter' ? 'Starter (free)' : `${ent.plan[0]!.toUpperCase()}${ent.plan.slice(1)} plan`;
   return (
     <Link to="/app/settings?tab=billing" className="mt-6 block rounded-2xl border border-dashed border-line-2 px-3 py-2.5 text-xs text-mute transition-colors hover:border-ink hover:text-ink" data-testid="plan-card">
@@ -203,7 +212,7 @@ function PlanCard() {
 function TrialBanner() {
   const ws = useWorkspace();
   const ent = ws.data?.entitlements;
-  if (!ent || ws.data?.me.role !== 'owner') return null;
+  if (!ent || ws.data?.me.role !== 'owner' || ent.freeBeta) return null;
   let text: string | null = null;
   if (ent.status === 'trialing' && (ent.trialDaysLeft ?? 99) <= 7) text = `Your Team trial ends in ${ent.trialDaysLeft} day${ent.trialDaysLeft === 1 ? '' : 's'}.`;
   if (ent.status === 'past_due') text = 'Your last payment failed — update your card to keep Team features.';
