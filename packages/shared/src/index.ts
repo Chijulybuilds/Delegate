@@ -189,6 +189,17 @@ export function isSettledByRecall(task: { status: TaskStatus; recalledToId?: str
   return !!task.recalledToId && task.status !== 'approved';
 }
 
+/**
+ * Is this task on Today's board? Today shows the tasks given out today, executed work still
+ * waiting for its audit (whatever day it came from), and work audited today: it moves on to
+ * History, on its own day, once today is over. Everything else from earlier days is on History.
+ */
+export function isOnToday(task: { createdAt: string; status: TaskStatus; approvedAt: string | null; recalledToId?: string | null }, todayStart: string): boolean {
+  if (task.createdAt >= todayStart) return true;
+  if (task.recalledToId) return false;
+  return task.status === 'done' || (task.status === 'approved' && !!task.approvedAt && task.approvedAt >= todayStart);
+}
+
 /** Which actions can this viewer take on this task right now? Mirrors the API's enforcement. */
 export function availableActions(
   task: Pick<Task, 'status' | 'assigneeId'> & { recalledToId?: string | null },

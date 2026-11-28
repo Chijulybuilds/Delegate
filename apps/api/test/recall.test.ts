@@ -174,11 +174,16 @@ describe('executed work stays on Today until it is audited', () => {
     expect(history.some((r) => r.task.status === 'open')).toBe(true);
     expect(b.tasks.every((t) => t.createdAt >= b.day.start || t.status === 'done')).toBe(true);
 
-    // Once audited it leaves Today, and History has it (on its own day).
+    // Audited today, it moves to Today's Audited lane (not History) for the rest of the day.
     await request(app).post(`/api/tasks/${qa.id}/transitions`).set(auth(ada)).send({ action: 'approve' }).expect(200);
-    expect((await board(ada)).tasks.map((t) => t.id)).not.toContain(qa.id);
+    expect((await board(ada)).tasks.find((t) => t.id === qa.id)?.status).toBe('approved');
     const after = (await request(app).get('/api/history').set(auth(ada)).expect(200)).body.rows as Array<{ task: Task }>;
-    expect(after.map((r) => r.task.id)).toContain(qa.id);
+    expect(after.map((r) => r.task.id)).not.toContain(qa.id);
+    // Audited on an earlier day, it's on History (on the day it was given out), not Today.
+    store.tasks.set(qa.id, { ...store.tasks.get(qa.id)!, approvedAt: new Date(Date.parse(qa.createdAt) + 3_600_000).toISOString() });
+    expect((await board(ada)).tasks.map((t) => t.id)).not.toContain(qa.id);
+    const later = (await request(app).get('/api/history').set(auth(ada)).expect(200)).body.rows as Array<{ task: Task }>;
+    expect(later.map((r) => r.task.id)).toContain(qa.id);
   });
 
   it('sent back for changes, it behaves like work in motion again', async () => {

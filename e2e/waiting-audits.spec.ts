@@ -27,6 +27,9 @@ test.describe('History and Audits', () => {
     const qa = page.getByTestId('lane-done').locator(card(page, 'QA release 3.4 on Android'));
     await expect(qa).toBeVisible();
     await expect(qa.getByTestId('task-day')).toContainText('Since');
+    // Audited today, it moves to Today's Audited lane, not to History.
+    await qa.getByTestId('quick-approve').click();
+    await expect(page.getByTestId('lane-approved').locator(card(page, 'QA release 3.4 on Android'))).toBeVisible();
     await page.getByTestId('glance-waitingOnMe').click();
     await expect(page).toHaveURL(/\/app\/waiting/);
     await expect(page.getByRole('heading', { name: 'History' })).toBeVisible();

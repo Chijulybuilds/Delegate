@@ -295,7 +295,7 @@ export class SupabaseStore implements Store {
   }
 
   // Tasks ------------------------------------------------------------------
-  async listTasks(query: { orgId?: string; statuses?: TaskStatus[]; createdSince?: string }) {
+  async listTasks(query: { orgId?: string; statuses?: TaskStatus[]; createdSince?: string; approvedSince?: string }) {
     // Supabase returns at most 1,000 rows a request: read page by page so nothing is silently cut off.
     const PAGE = 1000;
     const out: Row[] = [];
@@ -304,6 +304,7 @@ export class SupabaseStore implements Store {
       if (query.orgId) q = q.eq('org_id', query.orgId);
       if (query.statuses) q = q.in('status', query.statuses);
       if (query.createdSince) q = q.gte('created_at', query.createdSince);
+      if (query.approvedSince) q = q.gte('approved_at', query.approvedSince);
       const batch = rows(await q, 'listing tasks');
       out.push(...batch);
       if (batch.length < PAGE) break;

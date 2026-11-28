@@ -221,9 +221,15 @@ export class MemoryStore implements Store {
   }
 
   // Tasks ------------------------------------------------------------------
-  async listTasks(query: { orgId?: string; statuses?: TaskStatus[]; createdSince?: string }) {
+  async listTasks(query: { orgId?: string; statuses?: TaskStatus[]; createdSince?: string; approvedSince?: string }) {
     return [...this.tasks.values()]
-      .filter((t) => (!query.orgId || t.orgId === query.orgId) && (!query.statuses || query.statuses.includes(t.status)) && (!query.createdSince || t.createdAt >= query.createdSince))
+      .filter(
+        (t) =>
+          (!query.orgId || t.orgId === query.orgId) &&
+          (!query.statuses || query.statuses.includes(t.status)) &&
+          (!query.createdSince || t.createdAt >= query.createdSince) &&
+          (!query.approvedSince || (!!t.approvedAt && t.approvedAt >= query.approvedSince)),
+      )
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .map(clone);
   }

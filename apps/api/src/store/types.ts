@@ -95,8 +95,8 @@ export interface Store {
   createDepartment(input: Pick<Department, 'orgId' | 'name' | 'color'>): Promise<Department>;
 
   // Tasks
-  /** Newest first. `createdSince` (ISO) keeps only tasks given out from then on. */
-  listTasks(query: { orgId?: string; statuses?: TaskStatus[]; createdSince?: string }): Promise<Task[]>;
+  /** Newest first. `createdSince` / `approvedSince` (ISO) keep only tasks given out / audited from then on. */
+  listTasks(query: { orgId?: string; statuses?: TaskStatus[]; createdSince?: string; approvedSince?: string }): Promise<Task[]>;
   getTask(id: string): Promise<Task | null>;
   getTaskBySeq(orgId: string, seq: number): Promise<Task | null>;
   /** Throws HttpError 409 `duplicate_occurrence` when `occurrenceKey` was already used. */

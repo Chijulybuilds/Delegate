@@ -1,6 +1,7 @@
 import {
   availableActions,
   canRecall,
+  isOnToday,
   isSettledByRecall,
   canSeeTask,
   DEFAULT_ORG_SETTINGS,
@@ -203,9 +204,10 @@ export class WorkspaceService {
 
   /**
    * Today's board. Every day starts afresh: it shows the tasks given out today (in the workspace's
-   * time zone), plus executed work still waiting for its audit, whatever day it came from: that
-   * stays on Today until it's audited. Unfinished work from earlier days moves to History, where
-   * `earlier` counts it; blocked work from any day waits on History → Blocked.
+   * time zone), plus executed work still waiting for its audit, whatever day it came from, and
+   * work audited today (it moves to History when the day is over). See `isOnToday`. Unfinished
+   * work from earlier days moves to History, where `earlier` counts it; blocked work from any day
+   * waits on History → Blocked.
    */
   async listBoard(ctx: Ctx): Promise<BoardResponse> {
     const org = await this.store.getOrg(ctx.orgId);
@@ -213,15 +215,16 @@ export class WorkspaceService {
     const dayStart = startOfDayInTz(new Date(), timezone).toISOString();
     // Only what the board can use: today's tasks and older ones still in play. The archive of
     // audited work (most of it, after a while) is never loaded here.
-    const [todays, live] = await Promise.all([
+    const [todays, live, auditedToday] = await Promise.all([
       this.store.listTasks({ orgId: ctx.orgId, createdSince: dayStart }),
       this.store.listTasks({ orgId: ctx.orgId, statuses: ['open', 'in_progress', 'blocked', 'done'] }),
+      this.store.listTasks({ orgId: ctx.orgId, statuses: ['approved'], approvedSince: dayStart }),
     ]);
-    const mine = [...new Map([...live, ...todays].map((t) => [t.id, t])).values()]
+    const mine = [...new Map([...live, ...auditedToday, ...todays].map((t) => [t.id, t])).values()]
       .filter((t) => canSeeTask(ctx, t))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     const carriedOver = (t: Task) => t.status === 'done' && !t.recalledToId;
-    const tasks = mine.filter((t) => t.createdAt >= dayStart || carriedOver(t));
+    const tasks = mine.filter((t) => isOnToday(t, dayStart));
     const before = mine.filter((t) => t.createdAt < dayStart);
     // Latest AI verdict + verified source for executed and audited cards, without N+1 calls.
     const proofs = await this.store.listProofsForTasks(tasks.filter((t) => t.status === 'done' || t.status === 'approved').map((t) => t.id));
@@ -338,11 +341,16 @@ export class WorkspaceService {
     const timezone = org?.timezone || 'UTC';
     const dayStart = startOfDayInTz(new Date(), timezone).toISOString();
     const anyDay = f.status === 'blocked';
-    // Executed work waiting for its audit stays on Today, so the History board leaves it out
-    // (Recall and an explicit "Executed" filter still find it).
-    const keepExecuted = f.status === 'done' || !!f.recallable;
+    // Executed work waiting for its audit, and work audited today, are on Today: the History board
+    // leaves them out (Recall and an explicit "Executed" or "Audited" filter still find them).
+    const keepTodays = f.status === 'done' || f.status === 'approved' || !!f.recallable;
     const tasks = (await this.store.listTasks({ orgId: ctx.orgId })).filter(
-      (t) => (anyDay || t.createdAt < dayStart) && !t.recalledToId && (keepExecuted || t.status !== 'done') && canSeeTask(ctx, t) && (!f.recallable || canRecall(ctx, t, dayStart)),
+      (t) =>
+        (anyDay || t.createdAt < dayStart) &&
+        !t.recalledToId &&
+        (keepTodays || anyDay || !isOnToday(t, dayStart)) &&
+        canSeeTask(ctx, t) &&
+        (!f.recallable || canRecall(ctx, t, dayStart)),
     );
     const rows = this.filterRows(await this.describeTasks(ctx.orgId, tasks), f, (t) => t.createdAt, timezone);
     const start = (page - 1) * pageSize;
