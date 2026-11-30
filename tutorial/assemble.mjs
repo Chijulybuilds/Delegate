@@ -14,8 +14,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const OUT = process.env.TUT_OUT ?? path.join(here, 'out');
-const VOICE = process.env.TUT_VOICE ?? path.join(here, 'voice');
+const OUT = path.resolve(process.env.TUT_OUT ?? path.join(here, 'out'));
+const VOICE = path.resolve(process.env.TUT_VOICE ?? path.join(here, 'voice'));
 const MIXED = path.join(OUT, 'mixed');
 fs.mkdirSync(MIXED, { recursive: true });
 
@@ -63,9 +63,9 @@ function cleanVoice(file) {
   const loudness = Number((measure.stderr.match(/^\s+I:\s+(-?[\d.]+) LUFS/gm) ?? []).pop()?.match(/-?[\d.]+/)?.[0]);
   if (!Number.isFinite(loudness)) throw new Error(`couldn't measure the loudness of ${file}`);
   // The limiter shaves the loudest peaks, which costs a little loudness: aim slightly above the target.
-  const gain = TARGET_LUFS - loudness + 0.8;
+  const gain = TARGET_LUFS - loudness + (CHAIN === STUDIO_CHAIN ? 0 : 0.8);
   const out = path.join(MIXED, `voice-${path.basename(file).replace(AUDIO, '')}.wav`);
-  run(['-i', file, '-af', `${CHAIN},volume=${gain.toFixed(2)}dB,alimiter=limit=0.891:attack=4:release=60:level=false`, '-ar', '48000', '-ac', '2', out]);
+  run(['-i', file, '-af', `${CHAIN},volume=${gain.toFixed(2)}dB,alimiter=limit=${CHAIN === STUDIO_CHAIN ? 0.84 : 0.891}:attack=4:release=60:level=false`, '-ar', '48000', '-ac', '2', out]);
   cleaned.set(file, out);
   return out;
 }
