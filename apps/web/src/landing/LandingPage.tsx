@@ -41,7 +41,15 @@ const NAV = [
   { href: '#pricing', label: 'Pricing' },
 ];
 
+/** Prices only show once billing is switched on: during the beta there is nothing to pay for. */
+const useShowPricing = () => useAuth().config?.billing.enabled === true;
+const useNav = () => {
+  const pricing = useShowPricing();
+  return NAV.filter((n) => pricing || n.href !== '#pricing');
+};
+
 function Nav() {
+  const nav = useNav();
   const { scrollY } = useScroll();
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
@@ -54,7 +62,7 @@ function Nav() {
           <Logo />
         </Link>
         <div className="absolute left-1/2 hidden -translate-x-1/2 items-center gap-8 md:flex">
-          {NAV.map((n) => (
+          {nav.map((n) => (
             <a key={n.href} href={n.href} className="text-[15px] text-ink-2 transition-colors hover:text-ink">
               {n.label}
             </a>
@@ -85,7 +93,7 @@ function Nav() {
             exit={{ opacity: 0, height: 0 }}
             transition={{ duration: 0.35, ease: EASE }}
           >
-            {NAV.map((n) => (
+            {nav.map((n) => (
               <a key={n.href} href={n.href} onClick={() => setOpen(false)} className="block border-b border-line py-3.5 text-lg tracking-[-0.02em]">
                 {n.label}
               </a>
@@ -304,8 +312,6 @@ const PLANS = [
 ];
 
 function Pricing() {
-  // While billing is switched off (the beta) nobody pays: say so, and don't offer a "trial".
-  const beta = useAuth().config?.billing.enabled === false;
   return (
     <section id="pricing" className="relative py-28 md:py-36">
       <div className="mx-auto max-w-[1100px] px-4 sm:px-8">
@@ -314,11 +320,6 @@ function Pricing() {
           <h2 className="mx-auto mt-3 max-w-3xl text-[clamp(2rem,4.2vw,3.6rem)] font-medium leading-[1] tracking-display">
             <span className="text-[#6d6d66]">Simple pricing</span> that scales with your team.
           </h2>
-          {beta && (
-            <p className="mx-auto mt-5 inline-flex rounded-full border border-line bg-paper px-4 py-1.5 text-sm text-ink-2" data-testid="beta-note">
-              Free while we’re in beta: every Team feature, no card needed.
-            </p>
-          )}
         </Reveal>
         <div className="mt-14 grid gap-3 md:grid-cols-3">
           {PLANS.map((p, i) => (
@@ -349,7 +350,7 @@ function Pricing() {
                   ) : (
                     <Link to="/login?intent=signup">
                       <Button variant={p.featured ? 'soft' : 'primary'} className="w-full">
-                        {beta && p.name === 'Team' ? 'Start free' : p.cta}
+                        {p.cta}
                       </Button>
                     </Link>
                   )}
@@ -393,6 +394,7 @@ function FinalCta() {
 }
 
 function Footer() {
+  const pricing = useShowPricing();
   return (
     <footer className="relative z-10 border-t border-line bg-milk">
       <div className="mx-auto grid max-w-[1400px] gap-10 px-5 py-14 sm:px-8 md:grid-cols-[1.5fr_1fr_1fr_1fr] lg:px-16">
@@ -401,7 +403,7 @@ function Footer() {
           <p className="mt-4 max-w-xs text-sm leading-relaxed text-mute">The high-tempo execution engine for lean teams.</p>
         </div>
         {[
-          ['Product', [['Board', '#preview'], ['How it works', '#how'], ['Pricing', '#pricing']]],
+          ['Product', [['Board', '#preview'], ['How it works', '#how'], ...(pricing ? [['Pricing', '#pricing']] : [])]],
           ['Company', [...(mailto() ? [['Contact', mailto()!]] : []), ['Privacy', '/privacy'], ['Terms', '/terms']]],
           ['Account', [['Log in', '/login'], ['Get started', '/login?intent=signup']]],
         ].map(([title, links]) => (
@@ -435,6 +437,7 @@ function Footer() {
 
 export default function LandingPage() {
   const { step, progress } = useHowStep();
+  const pricing = useShowPricing();
 
   useEffect(() => {
     document.title = 'Delegate — The high-tempo execution engine for lean teams';
@@ -453,7 +456,7 @@ export default function LandingPage() {
         <HowItWorks step={step} progress={progress} />
         <Features />
         <Preview />
-        <Pricing />
+        {pricing && <Pricing />}
         <FinalCta />
       </main>
       <Footer />

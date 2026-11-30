@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Delegate tutorial outro</title>
+<style>
+  @font-face { font-family: 'Inter Tight Variable'; src: url('../node_modules/@fontsource-variable/inter-tight/files/inter-tight-latin-wght-normal.woff2') format('woff2'); font-weight: 100 900; }
+  :root { --ink:#111; --milk:#f3f3f1; --red:#e5484d; --amber:#e8a317; --green:#2f9e6a; --blue:#2b7fff; }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; font-family: 'Inter Tight Variable', system-ui, sans-serif; background: var(--milk); color: var(--ink); -webkit-font-smoothing: antialiased; }
+  .grid { position: fixed; inset: 0; background-image: radial-gradient(rgba(0,0,0,.08) 1px, transparent 1px); background-size: 22px 22px; mask-image: radial-gradient(ellipse 70% 65% at 50% 50%, transparent 35%, black 100%); }
+  .wrap { position: fixed; inset: 0; display: grid; place-items: center; text-align: center; }
+  .in-up { opacity: 0; transform: translateY(16px); transition: opacity .7s, transform .7s cubic-bezier(.2,.8,.2,1); }
+  .on { opacity: 1; transform: none; }
+  .mark { display: inline-flex; align-items: center; gap: 20px; }
+  .mark svg { width: 78px; height: 78px; }
+  .word { font-size: 82px; font-weight: 680; letter-spacing: -.045em; }
+  .line { margin-top: 26px; font-size: 44px; font-weight: 620; letter-spacing: -.03em; }
+  .line span { color: #6d6d66; }
+  .dots { display: flex; justify-content: center; gap: 14px; margin-top: 30px; }
+  .dots b { width: 18px; height: 18px; border-radius: 50%; }
+  .cta { display: inline-flex; gap: 12px; margin-top: 38px; }
+  .cta span { padding: 12px 22px; border-radius: 999px; font-size: 20px; font-weight: 560; }
+  .cta .a { background: var(--ink); color: var(--milk); }
+  .cta .b { border: 1.5px solid var(--ink); }
+  .small { margin-top: 22px; font-size: 17px; color: #6f6f6b; }
+</style>
+</head>
+<body>
+<div class="grid"></div>
+<div class="wrap">
+  <div>
+    <div class="mark in-up" id="a">
+      <svg viewBox="0 0 92 92"><circle cx="46" cy="46" r="46" fill="#111"/><path d="M27 47.5 L40 60 L66 33" fill="none" stroke="#f3f3f1" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span class="word">Delegate</span>
+    </div>
+    <div class="line in-up" id="b">Give it out. <span>See it done.</span></div>
+    <div class="dots in-up" id="c"><b style="background:var(--red)"></b><b style="background:var(--amber)"></b><b style="background:var(--green)"></b><b style="background:var(--blue)"></b></div>
+    <div class="cta in-up" id="d"><span class="a">firstdelegate.com</span><span class="b">Beta: your feedback shapes it</span></div>
+    <div class="small in-up" id="e">Sign up in a minute, bring your team, and tell us what you think.</div>
+  </div>
+</div>
+<script>
+  window.play = () => ['a', 'b', 'c', 'd', 'e'].forEach((id, i) => setTimeout(() => document.getElementById(id).classList.add('on'), 200 + i * 650));
+  window.duration = 9000;
+  if (location.hash === '#play') window.play();
+</script>
+</body>
+</html>

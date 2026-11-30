@@ -6,9 +6,12 @@ import { expect, test } from '@playwright/test';
  */
 test.describe('Free beta (billing off)', () => {
   test('a new workspace gets everything with no trial countdown and no way to pay', async ({ page }) => {
+    // No prices anywhere on the site while billing is off.
     await page.goto('/');
-    await expect(page.getByTestId('beta-note')).toContainText('Free while we’re in beta');
-    await expect(page.locator('#pricing').getByRole('button', { name: 'Start 14-day trial' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Get started' }).first()).toBeVisible();
+    await expect(page.locator('#pricing')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Pricing' })).toHaveCount(0);
+    await expect(page.getByText('$8')).toHaveCount(0);
 
     await page.goto('/login?intent=signup');
     await page.getByLabel('Full name').fill('Ifeoma Obi');
