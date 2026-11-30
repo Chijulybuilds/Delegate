@@ -48,6 +48,17 @@ ENGINE = os.environ.get('TUT_AI_ENGINE', 'kokoro')
 EXAGGERATION = float(os.environ.get('TUT_AI_EXAGGERATION', '0.6'))
 PACE = float(os.environ.get('TUT_AI_CFG', '0.35'))
 PAUSE = 0.42  # seconds between sentences
+# Chatterbox talks briskly (about 200 words a minute): ease it to about 175, keeping its pitch.
+TEMPO = float(os.environ.get('TUT_AI_TEMPO', '0.88'))
+
+
+def stretch(path, tempo):
+    """Slower without sounding lower (Rubber Band time-stretch, as used in music production)."""
+    if abs(tempo - 1) < 0.01:
+        return
+    tmp = path + '.tmp.wav'
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', path, '-af', f'rubberband=tempo={tempo}:pitch=1:transients=smooth:formant=preserved', tmp], check=True)
+    os.replace(tmp, path)
 
 
 def sentences(text):
@@ -72,8 +83,10 @@ def chatterbox(texts):
             parts += [wav, np.zeros(int(tts.sr * PAUSE), dtype=np.float32)]
         pad = np.zeros(int(tts.sr * 0.3), dtype=np.float32)
         audio = np.concatenate([pad, *parts[:-1], pad])
-        sf.write(os.path.join(OUT, f'{chapter}.wav'), audio, tts.sr)
-        print(f'{chapter}: {len(audio) / tts.sr:.1f}s', flush=True)
+        dest = os.path.join(OUT, f'{chapter}.wav')
+        sf.write(dest, audio, tts.sr)
+        stretch(dest, TEMPO)
+        print(f'{chapter}: {sf.info(dest).duration:.1f}s', flush=True)
 
 
 def main():
