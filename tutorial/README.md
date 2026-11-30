@@ -47,5 +47,7 @@ every chapter, and writes `tutorial/out/delegate-tutorial.mp4`. Needs `ffmpeg`.
   (`tutorial/run.sh 04`) so the picture follows the new timing.
 - Only the sound changed (same words, same pace)? `node tutorial/assemble.mjs` is enough.
 
-Your clips are cleaned up a little as they go in: low rumble cut, background hiss reduced, and the
-level evened out so every chapter sounds the same.
+Your clips are cleaned as they go in, without changing your voice: wind and rumble below 80 Hz cut,
+mouth clicks removed, background hiss and air noise taken right down, breaths between phrases
+softened, a touch of clarity, loud and soft words evened out, and every chapter set to the same
+loudness (-14 LUFS, what YouTube and most players expect). See `VOICE_CHAIN` in `assemble.mjs`.

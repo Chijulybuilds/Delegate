@@ -2,13 +2,13 @@
 //
 // Voice clips go in tutorial/voice/, one per chapter, named by chapter number: 01.m4a, 02.m4a …
 // (any common audio format: m4a, mp3, wav, aac, ogg, opus, webm). For each chapter:
-//   - the voice starts where the recorder timed it (or half a second in), cleaned up a little
-//     (low rumble cut, background hiss reduced, level evened out);
+//   - the voice starts where the recorder timed it (or half a second in), cleaned (see VOICE_CHAIN:
+//     wind, hiss and clicks out, the same voice, louder and even);
 //   - if the voice runs longer than the picture, the chapter's last frame is held until it ends
 //     (or film it slower: TUT_PACE='{"04":1.3}' tutorial/run.sh 04);
 //   - chapters without a clip stay silent.
 // Writes tutorial/out/delegate-tutorial.mp4 and tutorial/out/timing.md (where each chapter starts).
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,6 +30,42 @@ const voiceFor = (id, suffix = '') => {
   const hit = fs.readdirSync(VOICE).find((f) => AUDIO.test(f) && f.replace(AUDIO, '').replace(/[^0-9a-z]+.*$/i, '').toLowerCase() === `${id}${suffix}`);
   return hit ? path.join(VOICE, hit) : null;
 };
+
+/**
+ * Cleans a voice recording without changing the voice: rumble and wind below 80 Hz cut, mouth
+ * clicks removed, background hiss and air noise taken down (two gentle passes rather than one
+ * hard one, which would sound watery), breaths between phrases softened, a little less boom and
+ * a little more clarity, loud and soft words brought closer together, then set to -14 LUFS (the
+ * level YouTube and most players use) with the peaks held below -1 dB.
+ */
+const VOICE_CHAIN = [
+  'pan=mono|c0=0.5*c0+0.5*c1',
+  'aresample=48000',
+  'highpass=f=80:poles=2',
+  'highpass=f=80:poles=2',
+  'adeclick=w=55:o=75',
+  'afftdn=nr=20:nf=-60:tn=1',
+  'anlmdn=s=0.0003:p=0.002:r=0.006',
+  'agate=threshold=0.0032:ratio=3:range=0.25:attack=10:release=250',
+  'equalizer=f=200:t=q:w=1:g=-1.5',
+  'equalizer=f=3500:t=q:w=1.2:g=2',
+  'deesser=i=0.3',
+  'acompressor=threshold=-22dB:ratio=3:attack=8:release=150:makeup=2:knee=4',
+].join(',');
+const TARGET_LUFS = -14;
+const cleaned = new Map();
+function cleanVoice(file) {
+  if (cleaned.has(file)) return cleaned.get(file);
+  const measure = spawnSync('ffmpeg', ['-hide_banner', '-nostdin', '-i', file, '-af', `${VOICE_CHAIN},ebur128=framelog=quiet`, '-f', 'null', '-'], { encoding: 'utf8' });
+  const loudness = Number((measure.stderr.match(/^\s+I:\s+(-?[\d.]+) LUFS/gm) ?? []).pop()?.match(/-?[\d.]+/)?.[0]);
+  if (!Number.isFinite(loudness)) throw new Error(`couldn't measure the loudness of ${file}`);
+  // The limiter shaves the loudest peaks, which costs a little loudness: aim slightly above the target.
+  const gain = TARGET_LUFS - loudness + 0.8;
+  const out = path.join(MIXED, `voice-${path.basename(file).replace(AUDIO, '')}.wav`);
+  run(['-i', file, '-af', `${VOICE_CHAIN},volume=${gain.toFixed(2)}dB,alimiter=limit=0.891:attack=4:release=60:level=false`, '-ar', '48000', '-ac', '2', out]);
+  cleaned.set(file, out);
+  return out;
+}
 
 const LEAD = 0.5; // seconds of picture before the voice starts (unless the recorder says otherwise)
 const TAIL = 0.7; // seconds of picture after it ends
@@ -53,26 +89,25 @@ for (const ch of chapters) {
   const out = path.join(MIXED, `${ch.id}.mp4`);
   const hold = Math.max(0, length - picture);
   const v = hold > 0.01 ? `[0:v]tpad=stop_mode=clone:stop_duration=${hold.toFixed(3)}[v]` : '[0:v]null[v]';
-  const clean = 'highpass=f=80,afftdn=nf=-25,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,aformat=channel_layouts=stereo';
   if (voice || closing) {
     const inputs = [];
     const chains = [];
     const labels = [];
     for (const [file, at] of [[voice, lead], [closing, closingAt]]) {
       if (!file) continue;
-      inputs.push('-i', file);
+      inputs.push('-i', cleanVoice(file));
       const n = inputs.length / 2;
       // Each clip is padded to exactly the chapter's length, so mixing always has a clear end.
-      chains.push(`[${n}:a]${clean},adelay=${Math.round(at * 1000)}:all=1,apad=whole_dur=${length.toFixed(3)}[a${n}]`);
+      chains.push(`[${n}:a]aformat=channel_layouts=stereo,adelay=${Math.round(at * 1000)}:all=1,apad=whole_dur=${length.toFixed(3)}[a${n}]`);
       labels.push(`[a${n}]`);
     }
     const mix = labels.length > 1 ? `${labels.join('')}amix=inputs=${labels.length}:duration=first:normalize=0[a]` : `${labels[0]}anull[a]`;
     // The soundtrack is made on its own first (mixing it in the same pass as the picture can cut it short).
     const track = path.join(MIXED, `${ch.id}.wav`);
     run([...inputs, '-filter_complex', `${chains.join(';').replaceAll(/\[(\d+):a\]/g, (_, n) => `[${Number(n) - 1}:a]`)};${mix}`, '-map', '[a]', '-t', length.toFixed(3), '-ar', '48000', '-ac', '2', track]);
-    run(['-i', video, '-i', track, '-filter_complex', v, '-map', '[v]', '-map', '1:a', '-t', length.toFixed(3), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-r', '30', '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-ac', '2', out]);
+    run(['-i', video, '-i', track, '-filter_complex', v, '-map', '[v]', '-map', '1:a', '-t', length.toFixed(3), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-r', '30', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2', out]);
   } else {
-    run(['-i', video, '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo', '-filter_complex', v, '-map', '[v]', '-map', '1:a', '-t', length.toFixed(3), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-r', '30', '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-ac', '2', out]);
+    run(['-i', video, '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo', '-filter_complex', v, '-map', '[v]', '-map', '1:a', '-t', length.toFixed(3), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-r', '30', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2', out]);
   }
   parts.push(out);
   const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
