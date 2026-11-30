@@ -43,7 +43,49 @@ def fetch(url, dest):
     return dest
 
 
+ENGINE = os.environ.get('TUT_AI_ENGINE', 'kokoro')
+# Chatterbox: how expressive (0.5 is neutral) and how closely it follows its own pace (lower = slower, more deliberate).
+EXAGGERATION = float(os.environ.get('TUT_AI_EXAGGERATION', '0.6'))
+PACE = float(os.environ.get('TUT_AI_CFG', '0.35'))
+PAUSE = 0.42  # seconds between sentences
+
+
+def sentences(text):
+    import re
+    return [s.strip() for s in re.split(r'(?<=[.!?])\s+(?=[A-Z"“])', text) if s.strip()]
+
+
+def chatterbox(texts):
+    """Chatterbox (Resemble AI, MIT licence): expressive narration, one sentence at a time."""
+    import torch
+    from chatterbox.tts import ChatterboxTTS
+
+    torch.set_num_threads(os.cpu_count() or 4)
+    os.environ.setdefault('HF_HUB_DISABLE_XET', '1')
+    tts = ChatterboxTTS.from_pretrained(device='cpu')
+    for chapter, text in texts.items():
+        torch.manual_seed(7)
+        spoken = ' '.join(SAY.get(w, w) for w in text.split(' '))
+        parts = []
+        for line in sentences(spoken):
+            wav = tts.generate(line, exaggeration=EXAGGERATION, cfg_weight=PACE).squeeze(0).numpy().astype(np.float32)
+            parts += [wav, np.zeros(int(tts.sr * PAUSE), dtype=np.float32)]
+        pad = np.zeros(int(tts.sr * 0.3), dtype=np.float32)
+        audio = np.concatenate([pad, *parts[:-1], pad])
+        sf.write(os.path.join(OUT, f'{chapter}.wav'), audio, tts.sr)
+        print(f'{chapter}: {len(audio) / tts.sr:.1f}s', flush=True)
+
+
 def main():
+    os.makedirs(OUT, exist_ok=True)
+    texts = script()
+    if 'm1' in texts:
+        texts.pop('05', None)  # the team-member chapters (m1, m2) replace it
+    only = os.environ.get('TUT_ONLY')
+    if only:
+        texts = {k: v for k, v in texts.items() if k in only.split(',')}
+    if ENGINE == 'chatterbox':
+        return chatterbox(texts)
     from kokoro_onnx import Kokoro
 
     model = fetch(f'{HUB}/onnx/model.onnx', os.path.join(MODELS, 'model.onnx'))
@@ -51,8 +93,7 @@ def main():
     voices = os.path.join(MODELS, f'{VOICE}.npz')
     np.savez(voices, **{VOICE: np.fromfile(voice_bin, dtype=np.float32).reshape(-1, 1, 256)})
     tts = Kokoro(model, voices)
-    os.makedirs(OUT, exist_ok=True)
-    for chapter, text in script().items():
+    for chapter, text in texts.items():
         spoken = ' '.join(SAY.get(w, w) for w in text.split(' '))
         samples, rate = tts.create(spoken, voice=VOICE, speed=SPEED, lang='en-us', sentence_pause=0.6, clause_pause=0.2)
         pad = np.zeros(int(rate * 0.3), dtype=np.float32)

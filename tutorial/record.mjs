@@ -119,7 +119,7 @@ function transcript(entry, label) {
 
 /* ----------------------------------------------------------------------------- the hands */
 
-function director(page, { voice, closingVoice, rehearse }) {
+function director(page, { voice, closingVoice, rehearse, number }) {
   let cur = { x: 1100, y: 620 };
   let t0 = Date.now();
   let closingAt = null;
@@ -256,8 +256,8 @@ function director(page, { voice, closingVoice, rehearse }) {
     await page.evaluate(([r, t, d, side]) => window.__tut.spot(r, t, d, side), [rect, text, ms * fast, opts.side ?? 'auto']);
     await hold(main ? 200 : ms + 300);
   }
-  async function chapter(n, title, sub) {
-    await page.evaluate(([a, b, c]) => window.__tut.chapter(a, b, c), [n, title, sub]);
+  async function chapter(title, sub) {
+    await page.evaluate(([a, b, c]) => window.__tut.chapter(a, b, c), [number ?? '', title, sub]);
   }
   async function scroll(dy, ms = 1200) {
     const start = Date.now();
@@ -353,6 +353,8 @@ async function prepareBoard() {
     const task = await give(who, title, size, 'medium');
     await as(t[who], 'POST', `/tasks/${task.id}/transitions`, { action: 'start' });
   }
+  // And one more waiting to start, so Sara's Open lane isn't empty once she flags her storyboard as blocked.
+  await give('demo-sara', 'Resize the launch banner for LinkedIn', 's', 'low');
 }
 
 /** Shows the production sign-up (Google + email with a 6-digit code) with a stand-in for the email service. */
@@ -446,7 +448,7 @@ const SCENES = [
     name: 'what-is-delegate',
     url: '/',
     async run(d) {
-      await d.chapter('01', 'What is Delegate?', 'One board for who is doing what, with proof');
+      await d.chapter('What is Delegate?', 'One board for who is doing what, with proof');
       // "How it works": the phone walks one task through its four colours as the page scrolls.
       const step = (k) => d.page.evaluate((k) => {
         const el = document.getElementById('how');
@@ -474,7 +476,7 @@ const SCENES = [
     url: '/',
     signup: { email: 'amaka@brightpath.example', fullName: 'Amaka Eze' },
     async run(d) {
-      await d.chapter('02', 'Create your account', 'Google, or email with a 6-digit code');
+      await d.chapter('Create your account', 'Google, or email with a 6-digit code');
       await d.cue('click get started', { early: 0.5 });
       await d.click(d.page.getByRole('link', { name: 'Get started' }).first());
       await d.cue('you can sign up with google');
@@ -516,7 +518,7 @@ const SCENES = [
     url: '/app',
     persona: 'demo-ada',
     async run(d) {
-      await d.chapter('03', 'Your team’s board', 'Lumen & Co. · signed in as Ada, the owner');
+      await d.chapter('Your team’s board', 'Lumen & Co. · signed in as Ada, the owner');
       await d.cue("i'm signed in as ada");
       await d.spot('[data-testid="user-menu"]', 'Ada, the owner, sees everyone’s work', 2600);
       for (const [lane, phrase, text, len] of [
@@ -553,7 +555,7 @@ const SCENES = [
     url: '/app',
     persona: 'demo-ada',
     async run(d) {
-      await d.chapter('04', 'Give out a task', 'Delegate suggests its size and a fair deadline');
+      await d.chapter('Give out a task', 'Delegate suggests its size and a fair deadline');
       await d.cue('click new task', { early: 0.5 });
       await d.click('[data-testid="new-task"]', { after: 100 });
       await d.cue('and type what needs doing', { early: 0.1 });
@@ -578,10 +580,11 @@ const SCENES = [
   {
     id: '05',
     name: 'team-member',
+    replacedBy: 'm1', // the two team-member chapters cover this in more depth, when narrated
     url: '/app',
     persona: 'demo-sara',
     async run(d) {
-      await d.chapter('05', 'The team member’s side', 'Sara only sees her own work');
+      await d.chapter('The team member’s side', 'Sara only sees her own work');
       await d.cue('she only sees her own work');
       await d.spot(d.page.getByRole('heading', { name: 'Today’s board' }), 'Sara’s board: only her tasks', 1800);
       await d.cue('the new task has a red badge');
@@ -609,12 +612,93 @@ const SCENES = [
     },
   },
   {
+    id: 'm1',
+    name: 'member-dashboard',
+    url: '/app',
+    persona: 'demo-sara',
+    optional: true, // filmed only when this chapter has been narrated
+    async run(d) {
+      await d.chapter('A team member’s dashboard', 'What Sara sees when she signs in');
+      await d.cue("this is sara's dashboard");
+      await d.spot('[data-testid="user-menu"]', 'Sara Idowu: a designer, signed in as staff', 2800);
+      await d.cue('notice what', { early: 0.2 });
+      const navBox = await d.page.evaluate(() => {
+        const a = document.querySelector('[data-testid="nav-today"]')?.getBoundingClientRect();
+        const b = document.querySelector('[data-testid="nav-settings"]')?.getBoundingClientRect();
+        return a && b ? { x: a.x, y: a.y, width: a.width, height: b.bottom - a.y } : null;
+      });
+      if (navBox) await d.spot(navBox, 'No Audits, no Insights: those are for the owner', 3600, { side: 'right' });
+      await d.cue('and every task on this board is hers');
+      const lanes = await d.page.evaluate(() => {
+        const a = document.querySelector('[data-testid="lane-open"]')?.getBoundingClientRect();
+        const b = document.querySelector('[data-testid="lane-approved"]')?.getBoundingClientRect();
+        return a && b ? { x: a.x, y: a.y, width: b.right - a.x, height: Math.min(a.height, 330) } : null;
+      });
+      if (lanes) await d.spot(lanes, 'Only her own tasks: never her teammates’', 4200, { side: 'above' });
+      await d.cue("here's the new task");
+      await d.spot(card(POSTERS), 'New from Ada, with a red badge', 2600);
+      await d.cue('she opens it', { early: 0.3 });
+      await d.click(card(POSTERS), { after: 100, top: true });
+      await d.cue('the brief', { early: 0 });
+      await d.spot(d.page.getByRole('dialog', { name: 'Task details' }), 'The brief, the deadline, and who it’s from', 3200, { side: 'left' });
+      await d.cue('she replies right on the task', { early: 0.2 });
+      await d.typeUntil('[data-testid="chat-input"]', 'On it! First drafts by 3 PM.', 'then she clicks start');
+      await d.page.keyboard.press('Enter');
+      await d.cue('then she clicks start', { early: 0 });
+      await d.click('[data-testid="action-start"]', { after: 300 });
+      await d.page.keyboard.press('Escape');
+      await d.cue('and the task is in motion', { early: -0.2 });
+      await d.spot(inLane('active', POSTERS), 'In motion', 2400);
+      await d.finish();
+    },
+  },
+  {
+    id: 'm2',
+    name: 'member-gets-it-done',
+    url: '/app',
+    persona: 'demo-sara',
+    optional: true,
+    async run(d) {
+      await d.chapter('Getting it done', 'Stuck? Flag it. Finished? Prove it.');
+      const film = card('Storyboard Q1 campaign film');
+      await d.cue('on her campaign film', { early: 0.3 });
+      await d.click(film, { after: 100, top: true });
+      await d.cue('she flags a blocker', { early: 0.3 });
+      await d.click('[data-testid="action-block"]', { after: 150 });
+      await d.cue('says why', { early: 0.3 });
+      await d.typeUntil('[data-testid="block-reason"]', 'Waiting for the campaign script.', 'and picks who');
+      await d.cue('and picks who', { early: 0.3 });
+      await d.pick('block-waiting-on', 'demo-kemi', { move: 380 });
+      await d.cue('that person gets pinged', { early: 0.3 });
+      await d.click('[data-testid="block-submit"]', { after: 300 });
+      await d.cue('and the task steps off the board', { early: 0.1 });
+      await d.page.keyboard.press('Escape');
+      await d.spot('[data-testid="lane-open"]', 'Blocked work waits in History until it’s unblocked', 3000, { height: 52 });
+      await d.cue('when the posters are finished', { early: 0.2 });
+      await d.hover(`${card(POSTERS)} [data-testid="quick-submit"]`, 450);
+      await d.cue('she submits them', { early: 0.3 });
+      await d.click(`${card(POSTERS)} [data-testid="quick-submit"]`, { after: 100, move: 200 });
+      await d.cue('delegate always asks for proof');
+      await d.spot('[data-testid="proof-form"]', 'Proof is required', 3000);
+      await d.cue('a link', { early: 0.3 });
+      await d.typeUntil('[data-testid="proof-url"]', 'https://figma.com/file/launch-posters', 'a note');
+      await d.cue('a note', { early: 0.2 });
+      await d.typeUntil('[data-testid="proof-note"]', 'All three sizes exported.', 'she adds');
+      await d.cue('and a note', { early: 0.1 });
+      await d.click('[data-testid="proof-submit"]', { after: 300 });
+      await d.page.keyboard.press('Escape');
+      await d.cue('and it moves to executed', { early: -0.3 });
+      await d.spot(inLane('done', POSTERS), 'Executed: ready for Ada to check', 3600);
+      await d.finish();
+    },
+  },
+  {
     id: '06',
     name: 'audit',
     url: '/app',
     persona: 'demo-ada',
     async run(d) {
-      await d.chapter('06', 'Audit the work', 'Approve it, or send it back with a note');
+      await d.chapter('Audit the work', 'Approve it, or send it back with a note');
       await d.cue("i open sarah's task", { early: 0.4 });
       await d.click(inLane('done', POSTERS), { after: 100, top: true });
       await d.cue('and her proof is right there');
@@ -644,7 +728,7 @@ const SCENES = [
     url: '/app',
     persona: 'demo-ada',
     async run(d) {
-      await d.chapter('07', 'When work gets stuck', 'Blocked, reassign and recall');
+      await d.chapter('When work gets stuck', 'Blocked, reassign and recall');
       await d.cue('it leaves the board', { early: 0.2 });
       await d.nav('waiting');
       await d.cue('under blocked', { early: 0.5 });
@@ -694,7 +778,7 @@ const SCENES = [
     voice: true,
     closing: '08b',
     async run(d) {
-      await d.chapter('08', 'Talk to Delegate', 'A voice assistant you name yourself');
+      await d.chapter('Talk to Delegate', 'A voice assistant you name yourself');
       await d.cue('in settings', { early: 0.2 });
       await d.page.evaluate(() => document.querySelector('[data-testid="assistant-card"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
       await d.cue('you give your voice assistant a name');
@@ -731,7 +815,7 @@ const SCENES = [
     url: '/app/insights',
     persona: 'demo-ada',
     async run(d) {
-      await d.chapter('09', 'Fair insights', 'Hard work counts for more than easy work');
+      await d.chapter('Fair insights', 'Hard work counts for more than easy work');
       await d.cue('the leaderboard ranks');
       await d.spot(d.page.locator('[data-testid="leaderboard-row"]').first(), 'Ranked by impact, not by task count', 5800);
       await d.cue('a big job', { early: 0.7 });
@@ -759,7 +843,7 @@ const SCENES = [
     url: '/app/audits',
     persona: 'demo-ada',
     async run(d) {
-      await d.chapter('10', 'Audits and activity', 'A permanent record of who did what');
+      await d.chapter('Audits and activity', 'A permanent record of who did what');
       await d.cue('audits keeps');
       await d.spot('[data-testid="audits-total"]', 'Every checked task, all time', 3600);
       await d.cue('search by name', { early: 0.3 });
@@ -779,7 +863,7 @@ const SCENES = [
     url: '/app/settings?tab=integrations',
     persona: 'demo-ada',
     async run(d) {
-      await d.chapter('11', 'Works where your team already is', 'WhatsApp, Slack, Teams and automations');
+      await d.chapter('Works where your team already is', 'WhatsApp, Slack, Teams and automations');
       const sim = '[data-testid="whatsapp-simulator"]';
       await d.cue('switch on whatsapp', { early: 0.5 });
       await d.click('[data-testid="whatsapp-toggle"]', { after: 100 });
@@ -807,7 +891,7 @@ const SCENES = [
     persona: 'demo-ada',
     phone: true,
     async run(d, extra) {
-      await d.chapter('12', 'Make it yours', 'Dark mode, and it works on any phone');
+      await d.chapter('Make it yours', 'Dark mode, and it works on any phone');
       await d.cue('prefer it darker', { early: 0.2 });
       await d.click('[data-testid="user-menu"]', { after: 100 });
       await d.cue('switch to dark mode', { early: 0 });
@@ -876,7 +960,7 @@ async function film(browser, scene, { rehearse = false } = {}) {
   await sleep(1500);
   const voice = ALIGNMENT[scene.id];
   const closingVoice = scene.closing ? ALIGNMENT[scene.closing] : undefined;
-  const d = director(page, { voice, closingVoice, rehearse });
+  const d = director(page, { voice, closingVoice, rehearse, number: scene.number });
   await d.park(1100, 620);
   if (scene.noCursor) await page.addStyleTag({ content: '#tut-cursor{display:none!important}' });
   const file = path.join(OUT, `${scene.id}-${scene.name}.mp4`);
@@ -924,20 +1008,26 @@ const browser = await chromium.launch({
 });
 const manifestFile = path.join(OUT, 'manifest.json');
 const manifest = fs.existsSync(manifestFile) ? JSON.parse(fs.readFileSync(manifestFile, 'utf8')) : {};
+// This version's chapters: optional ones only when narrated, and none that a narrated chapter replaces.
+const narrated = (id) => Object.keys(ALIGNMENT).length > 0 && !!ALIGNMENT[id];
+const CHAPTERS = SCENES.filter((s) => (s.optional ? narrated(s.id) : !(s.replacedBy && narrated(s.replacedBy))));
+let shown = 0;
+for (const s of CHAPTERS) if (!s.page) s.number = String(++shown).padStart(2, '0');
+for (const id of Object.keys(manifest)) if (!CHAPTERS.some((s) => s.id === id)) delete manifest[id];
 // Every run starts from the same sample workspace; chapters not being filmed are rehearsed.
 await api('/demo/reset');
 await prepareBoard();
 try {
-  for (const scene of SCENES) {
+  for (const [index, scene] of CHAPTERS.entries()) {
     if (ONLY && !ONLY.includes(scene.id)) {
-      if (!scene.page && SCENES.some((s) => ONLY.includes(s.id) && s.id > scene.id)) {
+      if (!scene.page && CHAPTERS.slice(index + 1).some((s) => ONLY.includes(s.id))) {
         await film(browser, scene, { rehearse: true });
         console.log(`· ${scene.id} ${scene.name}: rehearsed`);
       }
       continue;
     }
     const started = Date.now();
-    const result = await film(browser, scene);
+    const result = { ...(await film(browser, scene)), order: index };
     manifest[scene.id] = result;
     fs.writeFileSync(manifestFile, JSON.stringify(manifest, null, 2));
     console.log(`✓ ${scene.id} ${scene.name}: ${result.seconds}s (filmed in ${Math.round((Date.now() - started) / 1000)}s)${result.late.length ? `  late: ${result.late.join('; ')}` : ''}`);

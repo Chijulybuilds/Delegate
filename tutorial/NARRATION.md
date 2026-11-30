@@ -54,6 +54,16 @@ The "about" times are how long each chapter runs. Words in *italics* are what's 
 
 > Here's Sara's view. She only sees her own work. The new task has a red badge until she opens it. She clicks Start, and it moves to In motion. When she's done, she submits it, and Delegate always asks for proof: a link, a note, or a file. She adds her link and a note, and the task moves to Executed, waiting for Ada to check it.
 
+### m1 · A team member's dashboard (about 35 seconds)
+*Optional: replaces chapter 05 when recorded. Sara's own board: what she sees and doesn't, opening her new task, starting it.*
+
+> Now let's switch sides, and see Delegate through a team member's eyes. This is Sara's dashboard. Sara is a designer on the team. Notice what's missing: no Audits, and no Insights. Those are just for the owner. And every task on this board is hers. Sara can't see her teammates' tasks, only her own. Here's the new task Ada just gave her, with a red badge. She opens it: the brief, the deadline, and who it's from. She replies right on the task. Then she clicks Start, and the task is in motion.
+
+### m2 · Getting it done (about 30 seconds)
+*Optional: Sara flags a blocker on another task, then submits her finished posters with proof.*
+
+> What if she gets stuck? On her campaign film, Sara is waiting for the script. She flags a blocker, says why, and picks who she's waiting on. That person gets pinged straight away, and the task steps off the board until it's unblocked. When the posters are finished, she submits them. Delegate always asks for proof: a link, a note, or a file. She adds the link and a note, and it moves to Executed, ready for Ada to check.
+
 ### 06 · Audit the work (about 28 seconds)
 *Ada opens the proof, approves; then sends another task back with a note.*
 

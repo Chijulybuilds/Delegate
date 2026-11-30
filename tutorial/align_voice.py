@@ -42,7 +42,7 @@ def script():
     """Each chapter's spoken text from NARRATION.md (the lines starting with ">")."""
     src = open(os.path.join(HERE, 'NARRATION.md'), encoding='utf-8').read()
     out = {}
-    for m in re.finditer(r'^### (\d\d) ·.*?(?=^### |\Z)', src, re.S | re.M):
+    for m in re.finditer(r'^### ([0-9a-z]+) ·.*?(?=^### |\Z)', src, re.S | re.M):
         n, body = m.group(1), m.group(0)
         parts = re.split(r'\*\*Clip `08b`\*\*', body) if n == '08' else [body]
         for key, part in zip([n, n + 'b'], parts):
@@ -91,7 +91,7 @@ def main():
     texts = script()
     vocab = vocabulary()
     result = {}
-    files = sorted(f for f in os.listdir(RAW) if re.match(r'^\d\db?\.', f))
+    files = sorted(f for f in os.listdir(RAW) if re.match(r'^(\d\db?|m\d)\.', f))
     if not files:
         sys.exit(f'No recordings in {RAW}')
     for f in files:

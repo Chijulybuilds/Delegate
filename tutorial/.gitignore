@@ -9,3 +9,4 @@ out-ai/
 voice-ai/raw/
 voice-ai/*.wav
 __pycache__/
+voice-ai/raw-kokoro/

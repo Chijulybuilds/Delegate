@@ -20,7 +20,7 @@ const MIXED = path.join(OUT, 'mixed');
 fs.mkdirSync(MIXED, { recursive: true });
 
 const manifest = JSON.parse(fs.readFileSync(path.join(OUT, 'manifest.json'), 'utf8'));
-const chapters = Object.values(manifest).sort((a, b) => a.id.localeCompare(b.id));
+const chapters = Object.values(manifest).sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.id.localeCompare(b.id));
 const run = (args) => execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...args], { stdio: ['ignore', 'inherit', 'inherit'] });
 const seconds = (file) => Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file]).toString().trim());
 const AUDIO = /\.(m4a|mp3|wav|aac|ogg|opus|webm|caf|flac|amr|3gp)$/i;
@@ -121,7 +121,45 @@ for (const ch of chapters) {
 const list = path.join(MIXED, 'list.txt');
 fs.writeFileSync(list, parts.map((p) => `file '${p}'`).join('\n'));
 const final = path.join(OUT, 'delegate-tutorial.mp4');
-run(['-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', '-movflags', '+faststart', final]);
+const MUSIC = process.env.TUT_MUSIC ? path.resolve(process.env.TUT_MUSIC) : null;
+run(['-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', '-movflags', '+faststart', MUSIC ? path.join(MIXED, 'voice-only.mp4') : final]);
+
+/*
+ * Background music (TUT_MUSIC=path/to/track): kept very low under the voice. It's levelled to
+ * TUT_MUSIC_LUFS (default -31, about 17 dB under the narration), eased out of the speech band,
+ * ducked a further few dB whenever someone speaks, looped if it's shorter than the video, and
+ * faded in and out.
+ */
+if (MUSIC) {
+  const total = clock;
+  const bedLufs = Number(process.env.TUT_MUSIC_LUFS ?? -31);
+  const probe = spawnSync('ffmpeg', ['-hide_banner', '-nostdin', '-i', MUSIC, '-vn', '-af', 'ebur128=framelog=quiet', '-f', 'null', '-'], { encoding: 'utf8' });
+  const musicLufs = Number((probe.stderr.match(/^\s+I:\s+(-?[\d.]+) LUFS/gm) ?? []).pop()?.match(/-?[\d.]+/)?.[0]);
+  const gain = (Number.isFinite(musicLufs) ? bedLufs - musicLufs : -20).toFixed(2);
+  const voiceTrack = path.join(MIXED, 'voice-only.wav');
+  const mixTrack = path.join(MIXED, 'with-music.wav');
+  run(['-i', path.join(MIXED, 'voice-only.mp4'), '-vn', '-ar', '48000', '-ac', '2', voiceTrack]);
+  const bed = [
+    'aresample=48000',
+    'aformat=channel_layouts=stereo',
+    `atrim=0:${total.toFixed(3)}`,
+    'asetpts=N/SR/TB',
+    'highpass=f=50',
+    'equalizer=f=2600:t=q:w=1.4:g=-5',
+    `volume=${gain}dB`,
+    'afade=t=in:d=2.5',
+    `afade=t=out:st=${Math.max(0, total - 3.5).toFixed(3)}:d=3.5`,
+  ].join(',');
+  run([
+    '-i', voiceTrack,
+    '-stream_loop', '-1', '-i', MUSIC,
+    '-filter_complex',
+    `[1:a]${bed}[m];[0:a]asplit=2[v][key];[m][key]sidechaincompress=threshold=0.02:ratio=4:attack=60:release=700:makeup=1[duck];[v][duck]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.891:level=false[a]`,
+    '-map', '[a]', '-t', total.toFixed(3), '-ar', '48000', '-ac', '2', mixTrack,
+  ]);
+  run(['-i', path.join(MIXED, 'voice-only.mp4'), '-i', mixTrack, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', final]);
+  console.log(`  music: ${path.basename(MUSIC)} at ${bedLufs} LUFS under the voice, ducked while it speaks`);
+}
 fs.writeFileSync(
   path.join(OUT, 'timing.md'),
   `# Tutorial timing\n\nTotal: ${Math.floor(clock / 60)}:${String(Math.round(clock % 60)).padStart(2, '0')}\n\n| Chapter | Name | Starts at | Length | Voice |\n|---|---|---|---|---|\n${timing.join('\n')}\n`,
