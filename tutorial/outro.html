@@ -41,7 +41,16 @@
   </div>
 </div>
 <script>
-  window.play = () => ['a', 'b', 'c', 'd', 'e'].forEach((id, i) => setTimeout(() => document.getElementById(id).classList.add('on'), 200 + i * 650));
+  /** Beats follow the narrator: "That's Delegate" (the name), "Sign up…" (the website), "tell us what you think". */
+  window.play = (cues = {}) => {
+    const c = { mark: 200, cta: 2200, small: 3600, ...cues };
+    const on = (id, ms) => setTimeout(() => document.getElementById(id).classList.add('on'), ms);
+    on('a', c.mark);
+    on('b', c.mark + 650);
+    on('c', c.mark + 1200);
+    on('d', Math.max(c.cta, c.mark + 1500));
+    on('e', Math.max(c.small, c.cta + 700));
+  };
   window.duration = 9000;
   if (location.hash === '#play') window.play();
 </script>

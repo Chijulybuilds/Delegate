@@ -2,8 +2,8 @@
 //
 // Voice clips go in tutorial/voice/, one per chapter, named by chapter number: 01.m4a, 02.m4a …
 // (any common audio format: m4a, mp3, wav, aac, ogg, opus, webm). For each chapter:
-//   - the voice starts half a second in, cleaned up a little (low rumble cut, background hiss
-//     reduced, level evened out);
+//   - the voice starts where the recorder timed it (or half a second in), cleaned up a little
+//     (low rumble cut, background hiss reduced, level evened out);
 //   - if the voice runs longer than the picture, the chapter's last frame is held until it ends
 //     (or film it slower: TUT_PACE='{"04":1.3}' tutorial/run.sh 04);
 //   - chapters without a clip stay silent.
@@ -31,7 +31,7 @@ const voiceFor = (id, suffix = '') => {
   return hit ? path.join(VOICE, hit) : null;
 };
 
-const LEAD = 0.5; // seconds of picture before the voice starts
+const LEAD = 0.5; // seconds of picture before the voice starts (unless the recorder says otherwise)
 const TAIL = 0.7; // seconds of picture after it ends
 const parts = [];
 const timing = [];
@@ -44,9 +44,11 @@ for (const ch of chapters) {
   const closing = voiceFor(ch.id, 'b');
   const spoken = voice ? seconds(voice) : 0;
   const closingLength = closing ? seconds(closing) : 0;
-  let length = Math.max(picture, voice ? LEAD + spoken + TAIL : 0);
-  // The closing line ends with the chapter, but never talks over the first one.
-  const closingAt = closing ? Math.max(picture - TAIL - closingLength, voice ? LEAD + spoken + 0.4 : LEAD) : 0;
+  // Chapters filmed in time with the voice (record.mjs) say exactly where the voice goes.
+  const lead = ch.voiceAt ?? LEAD;
+  let length = Math.max(picture, voice ? lead + spoken + TAIL : 0);
+  // The closing line goes where the recorder put it; otherwise it ends with the chapter, never over the first line.
+  const closingAt = closing ? (ch.closingAt ?? Math.max(picture - TAIL - closingLength, voice ? lead + spoken + 0.4 : lead)) : 0;
   if (closing) length = Math.max(length, closingAt + closingLength + TAIL);
   const out = path.join(MIXED, `${ch.id}.mp4`);
   const hold = Math.max(0, length - picture);
@@ -56,7 +58,7 @@ for (const ch of chapters) {
     const inputs = [];
     const chains = [];
     const labels = [];
-    for (const [file, at] of [[voice, LEAD], [closing, closingAt]]) {
+    for (const [file, at] of [[voice, lead], [closing, closingAt]]) {
       if (!file) continue;
       inputs.push('-i', file);
       const n = inputs.length / 2;

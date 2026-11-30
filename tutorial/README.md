@@ -1,20 +1,37 @@
 # The Delegate tutorial video
 
-A 7–8 minute walkthrough of the whole app for beta testers, filmed from the real app (not mock-ups)
+A six-and-a-half-minute walkthrough of the whole app for beta testers, filmed from the real app (not mock-ups)
 and narrated in your own voice.
 
 | File | What it is |
 |---|---|
 | `NARRATION.md` | What to say in each chapter, and how to record it on your phone |
 | `record.mjs` | Films the 14 chapters (intro, 12 chapters, closing) at 1920×1080 |
+| `align_voice.py` | Lines your recordings up with the script, word by word, and trims their silences |
 | `assemble.mjs` | Joins the chapters and lays your voice clips over them |
 | `intro.html`, `outro.html` | The animated opening and closing |
 | `overlay.js` | The cursor, chapter titles and callouts drawn on top while filming |
 | `mock-gemini.mjs` | Plays the scripted voice-assistant conversation for chapter 8 |
-| `voice/` | Your voice clips go here: `00.m4a` … `13.m4a`, plus `08b.m4a` |
+| `voice/raw/` | Your recordings, as you made them: `00.aac` … `13.aac`, plus `08b.aac` (not saved in git) |
+| `voice/alignment.json` | When each word is said in each (trimmed) clip |
 | `out/` | The result (not saved in git): `delegate-tutorial.mp4` and `timing.md` |
 
-## Making the video
+## Making the video with your voice
+
+```bash
+pip install pocketsphinx
+python tutorial/align_voice.py
+npm run build
+tutorial/run.sh
+```
+
+`align_voice.py` finds when each word of the script is said in each recording (offline, with
+PocketSphinx) and trims the silence around it. `run.sh` then films every chapter in time with
+those words: a button is clicked as you name it, a callout appears as you describe it, and each
+chapter ends just after you finish speaking. Re-record a chapter, run both again, and only the
+timing of that chapter changes.
+
+## Making the video without a voice
 
 ```bash
 npm run build
@@ -26,9 +43,9 @@ every chapter, and writes `tutorial/out/delegate-tutorial.mp4`. Needs `ffmpeg`.
 
 - Film some chapters again: `tutorial/run.sh 04 05` (the others are rehearsed quickly so the board
   is in the right state).
-- A chapter too fast for your voice: `TUT_PACE='{"04":1.3}' tutorial/run.sh 04` films it 30% slower.
-  (Without that, the last frame is simply held until you finish speaking.)
-- Add or change voice clips, then just put the video together again: `node tutorial/assemble.mjs`.
+- Changed a recording? Run `python tutorial/align_voice.py`, then film that chapter again
+  (`tutorial/run.sh 04`) so the picture follows the new timing.
+- Only the sound changed (same words, same pace)? `node tutorial/assemble.mjs` is enough.
 
 Your clips are cleaned up a little as they go in: low rumble cut, background hiss reduced, and the
 level evened out so every chapter sounds the same.

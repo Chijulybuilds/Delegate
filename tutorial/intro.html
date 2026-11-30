@@ -46,6 +46,12 @@
   .step span { display: block; margin-top: 14px; font-size: 21px; font-weight: 600; }
   .step small { display: block; margin-top: 2px; font-size: 15px; color: var(--mute); }
 
+  /* Act 0: "Welcome to Delegate" */
+  .hello { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) scale(.96); display: flex; align-items: center; gap: 20px; opacity: 0; transition: opacity .6s, transform .8s cubic-bezier(.2,.8,.2,1); }
+  .hello.in { opacity: 1; transform: translate(-50%, -50%); }
+  .hello svg { width: 80px; height: 80px; }
+  .hello span { font-size: 84px; font-weight: 680; letter-spacing: -.045em; color: var(--milk); }
+
   /* Act 3: the name */
   .brand { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%); text-align: center; opacity: 0; transition: opacity .7s; }
   .brand.in { opacity: 1; }
@@ -63,18 +69,11 @@
 <body>
 <div class="stage" id="stage">
   <div class="dots"></div>
+  <div class="hello" id="hello"><svg viewBox="0 0 92 92"><circle cx="46" cy="46" r="46" fill="#f3f3f1"/><path d="M27 47.5 L40 60 L66 33" fill="none" stroke="#111" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Delegate</span></div>
   <div class="unread" id="unread">0 unread</div>
   <div class="headline" id="h1">Work gets <em>lost</em> in the chat.</div>
   <div class="light" id="light">
     <div class="grid"></div>
-    <div class="question" id="q">What if every task had an owner,<br /><span>a deadline, and proof it was done?</span></div>
-    <div class="flow" id="flow">
-      <div class="track"><i></i></div>
-      <div class="step" style="left:60px"><b style="background:var(--red)"></b><span>Open</span><small>given out</small></div>
-      <div class="step" style="left:326px"><b style="background:var(--amber)"></b><span>In motion</span><small>being done</small></div>
-      <div class="step" style="left:593px"><b style="background:var(--green)"></b><span>Executed</span><small>proof sent</small></div>
-      <div class="step" style="left:860px"><b style="background:var(--blue)"></b><span>Audited</span><small>checked</small></div>
-    </div>
     <div class="brand" id="brand">
       <div class="mark">
         <svg class="logo" viewBox="0 0 92 92"><circle cx="46" cy="46" r="46" fill="#111"/><path d="M27 47.5 L40 60 L66 33" fill="none" stroke="#f3f3f1" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -121,21 +120,28 @@
   const $ = (id) => document.getElementById(id);
   const at = (ms, fn) => setTimeout(fn, ms);
 
-  /** The whole animation, started by the recorder once it is filming. 14.5 seconds. */
-  window.play = () => {
-    els.forEach((b, i) => at(250 + i * 300, () => b.classList.add('in')));
-    at(400, () => $('unread').classList.add('in'));
+  /**
+   * The whole animation, started by the recorder once it is filming. Each beat lands on the narrator's
+   * words (times in ms, from the recorder's alignment of the voice): "Welcome to Delegate" shows the
+   * name; "If your team's work lives in WhatsApp…" fills the screen with chat; "did you see my
+   * message?" brings the headline; "this is for you" clears it all away; "let me show you" names it.
+   */
+  window.play = (cues = {}) => {
+    const c = { welcome: 300, chaos: 2600, headline: 7600, collapse: 9600, brand: 11200, ...cues };
+    at(c.welcome, () => $('hello').classList.add('in'));
+    at(Math.max(c.welcome + 600, c.chaos - 400), () => $('hello').classList.remove('in'));
+    const step = Math.min(300, Math.max(120, (c.headline - c.chaos) / els.length));
+    els.forEach((b, i) => at(c.chaos + i * step, () => b.classList.add('in')));
+    at(c.chaos, () => $('unread').classList.add('in'));
     let n = 0;
-    const tick = setInterval(() => { n += 7; $('unread').textContent = `${n} unread`; }, 70);
-    at(3900, () => clearInterval(tick));
-    at(1500, () => $('h1').classList.add('in'));
-    at(4300, () => stage.classList.add('collapse'));
-    at(5000, () => $('light').classList.add('in'));
-    at(5700, () => $('q').classList.add('in'));
-    document.querySelectorAll('.step').forEach((s, i) => at(6300 + i * 520, () => s.classList.add('in')));
-    at(6300, () => $('flow').classList.add('run'));
-    at(9300, () => { $('q').classList.add('fadeout'); $('flow').classList.add('fadeout'); });
-    at(9900, () => $('brand').classList.add('in'));
+    at(c.chaos, () => {
+      const tick = setInterval(() => { n += 7; $('unread').textContent = `${n} unread`; }, 70);
+      at(c.collapse - c.chaos - 200, () => clearInterval(tick));
+    });
+    at(c.headline, () => $('h1').classList.add('in'));
+    at(c.collapse, () => stage.classList.add('collapse'));
+    at(c.collapse + 650, () => $('light').classList.add('in'));
+    at(Math.max(c.brand, c.collapse + 1200), () => $('brand').classList.add('in'));
   };
   window.duration = 14500;
   if (location.hash === '#play') window.play();
