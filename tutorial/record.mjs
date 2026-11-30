@@ -200,9 +200,17 @@ function director(page, { voice, closingVoice, rehearse }) {
     await moveTo(b.x + b.width / 2, b.y + b.height / 2, ms);
   }
   async function click(target, { after = 250, move = 550, top = false } = {}) {
-    const b = await box(target);
+    const point = (b) => ({ x: b.x + (top ? Math.min(b.width / 2, 150) : b.width / 2), y: top ? b.y + Math.min(44, b.height / 3) : b.y + b.height / 2 });
+    const first = point(await box(target));
     // `top`: a task card's title, not the buttons in its middle.
-    await moveTo(b.x + (top ? Math.min(b.width / 2, 150) : b.width / 2), top ? b.y + Math.min(44, b.height / 3) : b.y + b.height / 2, move);
+    await moveTo(first.x, first.y, move);
+    // If it moved while the pointer travelled (a list re-sorting), follow it before pressing.
+    const loc = typeof target === 'string' ? visible(target) : target;
+    const again = await loc.boundingBox().catch(() => null);
+    if (again) {
+      const p = point(again);
+      if (Math.hypot(p.x - first.x, p.y - first.y) > 4) await moveTo(p.x, p.y, 160);
+    }
     await hold(110);
     await page.mouse.down();
     await sleep(60);
@@ -526,6 +534,9 @@ const SCENES = [
       await d.click('[data-testid="filter-person"]', { after: 200 });
       await d.cue('like maya', { early: 0.1 });
       await d.click(d.page.locator('[role="listbox"] [role="option"][data-value="demo-maya"]').first(), { after: 100 });
+      // Only Maya's cards left, and they've finished sliding into place.
+      await d.page.waitForFunction(() => [...document.querySelectorAll('[data-testid="task-card"]')].every((c) => c.textContent?.includes('Maya')));
+      await d.hold(450);
       await d.cue('and click any task', { early: 0.1 });
       await d.click(card('Write job post for ops associate'), { after: 100, top: true });
       await d.cue('who has it');
