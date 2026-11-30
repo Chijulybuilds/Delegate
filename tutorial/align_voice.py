@@ -23,8 +23,9 @@ import pocketsphinx
 from pocketsphinx import Decoder
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-RAW = os.path.join(HERE, 'voice', 'raw')
-OUT = os.path.join(HERE, 'voice')
+# Which narration: tutorial/voice (the narrator's own) or another folder, e.g. TUT_VOICE_DIR=voice-ai.
+OUT = os.path.join(HERE, os.environ.get('TUT_VOICE_DIR', 'voice'))
+RAW = os.path.join(OUT, 'raw')
 MODEL = os.path.join(os.path.dirname(pocketsphinx.__file__), 'model', 'en-us')
 BEFORE, AFTER = 0.25, 0.45  # seconds of room kept before the first word and after the last
 

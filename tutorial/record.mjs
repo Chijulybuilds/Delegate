@@ -28,7 +28,8 @@ const SUPABASE = 'https://tutorial.supabase.co';
 const LEAD = 0.6;
 const TAIL = 1.1;
 
-const alignmentFile = path.join(here, 'voice', 'alignment.json');
+// Which narration to follow: tutorial/voice (the narrator's own) or e.g. TUT_VOICE_DIR=voice-ai.
+const alignmentFile = path.join(here, process.env.TUT_VOICE_DIR ?? 'voice', 'alignment.json');
 const ALIGNMENT = fs.existsSync(alignmentFile) ? JSON.parse(fs.readFileSync(alignmentFile, 'utf8')) : {};
 
 fs.mkdirSync(OUT, { recursive: true });

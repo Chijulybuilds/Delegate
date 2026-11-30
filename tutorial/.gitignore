@@ -4,3 +4,7 @@ voice/*.wav
 voice/*.m4a
 voice/*.mp3
 voice/*.aac
+models/
+out-ai/
+voice-ai/raw/
+voice-ai/*.wav

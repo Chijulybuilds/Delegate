@@ -39,7 +39,7 @@ const voiceFor = (id, suffix = '') => {
  * level YouTube and most players use) with the peaks held below -1 dB.
  */
 const VOICE_CHAIN = [
-  'pan=mono|c0=0.5*c0+0.5*c1',
+  'aformat=channel_layouts=mono',
   'aresample=48000',
   'highpass=f=80:poles=2',
   'highpass=f=80:poles=2',
@@ -52,17 +52,20 @@ const VOICE_CHAIN = [
   'deesser=i=0.3',
   'acompressor=threshold=-22dB:ratio=3:attack=8:release=150:makeup=2:knee=4',
 ].join(',');
+/** A synthetic voice is already clean: it only needs the same loudness as everything else. */
+const STUDIO_CHAIN = ['aformat=channel_layouts=mono', 'aresample=48000', 'acompressor=threshold=-20dB:ratio=2:attack=10:release=200:makeup=1:knee=4'].join(',');
+const CHAIN = process.env.TUT_VOICE_CLEAN === 'studio' ? STUDIO_CHAIN : VOICE_CHAIN;
 const TARGET_LUFS = -14;
 const cleaned = new Map();
 function cleanVoice(file) {
   if (cleaned.has(file)) return cleaned.get(file);
-  const measure = spawnSync('ffmpeg', ['-hide_banner', '-nostdin', '-i', file, '-af', `${VOICE_CHAIN},ebur128=framelog=quiet`, '-f', 'null', '-'], { encoding: 'utf8' });
+  const measure = spawnSync('ffmpeg', ['-hide_banner', '-nostdin', '-i', file, '-af', `${CHAIN},ebur128=framelog=quiet`, '-f', 'null', '-'], { encoding: 'utf8' });
   const loudness = Number((measure.stderr.match(/^\s+I:\s+(-?[\d.]+) LUFS/gm) ?? []).pop()?.match(/-?[\d.]+/)?.[0]);
   if (!Number.isFinite(loudness)) throw new Error(`couldn't measure the loudness of ${file}`);
   // The limiter shaves the loudest peaks, which costs a little loudness: aim slightly above the target.
   const gain = TARGET_LUFS - loudness + 0.8;
   const out = path.join(MIXED, `voice-${path.basename(file).replace(AUDIO, '')}.wav`);
-  run(['-i', file, '-af', `${VOICE_CHAIN},volume=${gain.toFixed(2)}dB,alimiter=limit=0.891:attack=4:release=60:level=false`, '-ar', '48000', '-ac', '2', out]);
+  run(['-i', file, '-af', `${CHAIN},volume=${gain.toFixed(2)}dB,alimiter=limit=0.891:attack=4:release=60:level=false`, '-ar', '48000', '-ac', '2', out]);
   cleaned.set(file, out);
   return out;
 }

@@ -8,6 +8,7 @@ and narrated in your own voice.
 | `NARRATION.md` | What to say in each chapter, and how to record it on your phone |
 | `record.mjs` | Films the 14 chapters (intro, 12 chapters, closing) at 1920×1080 |
 | `align_voice.py` | Lines your recordings up with the script, word by word, and trims their silences |
+| `ai_voice.py` | Narrates the same script with a free AI voice (Kokoro), for the second version |
 | `assemble.mjs` | Joins the chapters and lays your voice clips over them |
 | `intro.html`, `outro.html` | The animated opening and closing |
 | `overlay.js` | The cursor, chapter titles and callouts drawn on top while filming |
@@ -30,6 +31,23 @@ PocketSphinx) and trims the silence around it. `run.sh` then films every chapter
 those words: a button is clicked as you name it, a callout appears as you describe it, and each
 chapter ends just after you finish speaking. Re-record a chapter, run both again, and only the
 timing of that chapter changes.
+
+## The AI-voice version
+
+The same tutorial narrated by Kokoro (free, open source, Apache 2.0), a warm American voice
+("af_heart"). It's filmed to that voice's own timing, into `tutorial/out-ai/`:
+
+```bash
+pip install kokoro-onnx soundfile pocketsphinx
+python tutorial/ai_voice.py
+TUT_VOICE_DIR=voice-ai python tutorial/align_voice.py
+TUT_VOICE_DIR=voice-ai TUT_OUT=tutorial/out-ai node tutorial/record.mjs
+TUT_VOICE=tutorial/voice-ai TUT_OUT=tutorial/out-ai TUT_VOICE_CLEAN=studio node tutorial/assemble.mjs
+```
+
+The model downloads once from Hugging Face into `tutorial/models/`. Another voice:
+`TUT_AI_VOICE=am_michael` (male), `bm_george` (British male), `af_bella`, `bf_emma`; slower or faster:
+`TUT_AI_SPEED=0.9`.
 
 ## Making the video without a voice
 
