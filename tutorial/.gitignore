@@ -8,3 +8,4 @@ models/
 out-ai/
 voice-ai/raw/
 voice-ai/*.wav
+__pycache__/
