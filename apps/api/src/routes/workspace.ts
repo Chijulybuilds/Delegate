@@ -8,6 +8,7 @@ import { standupToText, type MetricsService } from '../services/metrics.js';
 import type { AccountService } from '../services/account.js';
 import type { BillingService } from '../services/billing.js';
 import type { FeedbackService } from '../services/feedback.js';
+import type { PlannerService } from '../services/planner.js';
 import type { Ctx, WorkspaceService } from '../services/workspace.js';
 import type { Store } from '../store/types.js';
 
@@ -56,8 +57,9 @@ export function workspaceRoutes(deps: {
   account: AccountService;
   sizer: TaskSizer;
   feedback: FeedbackService;
+  planner: PlannerService;
 }) {
-  const { store, workspace, metrics, billing, sizer, feedback } = deps;
+  const { store, workspace, metrics, billing, sizer, feedback, planner } = deps;
   /** The team-wide views (standup, sizing every task) are the owner's. */
   const ownerOnly = (req: Request) => {
     if (req.member!.role !== 'owner') throw forbidden('Only the workspace owner can see the whole team');
@@ -146,6 +148,23 @@ export function workspaceRoutes(deps: {
   r.post('/tasks', async (req, res) => {
     const task = await workspace.createTask(ctxOf(req), createTask.parse(req.body));
     res.status(201).json({ task });
+  });
+
+  /** Weighted scheduling: weighs a task being written (AI when set up) and suggests a fair deadline for the person it's for. */
+  r.post('/tasks/plan', async (req, res) => {
+    const body = z
+      .object({
+        title: z.string().trim().min(3).max(160),
+        description: z.string().max(4000).default(''),
+        assigneeId: z.string().max(64).nullable().optional(),
+        priority: z.enum(TASK_PRIORITIES).default('medium'),
+        size: z.enum(TASK_SIZES).nullable().optional(),
+      })
+      .parse(req.body ?? {});
+    const members = await store.listMembers(req.member!.orgId);
+    // Only someone in this workspace; staff only plan their own work.
+    const assigneeId = body.assigneeId && members.some((m) => m.userId === body.assigneeId) && (req.member!.role !== 'member' || body.assigneeId === req.user!.id) ? body.assigneeId : req.user!.id;
+    res.json({ plan: await planner.plan(req.member!.orgId, { ...body, assigneeId }) });
   });
 
   r.get('/tasks/:id', async (req, res) => {

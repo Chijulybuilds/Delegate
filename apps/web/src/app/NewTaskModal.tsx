@@ -1,7 +1,8 @@
-import { estimateSize, isManagerRole, SIZE_META, type TaskPriority, type TaskSize } from '@delegate/shared';
-import { useEffect, useState, type FormEvent } from 'react';
+import { estimateSize, isManagerRole, SIZE_META, type TaskPlan, type TaskPriority, type TaskSize } from '@delegate/shared';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useToast } from '../components/Toast';
 import { Button, DateTimePicker, Field, Input, Modal, Select, Textarea } from '../components/ui';
+import { api } from '../lib/api';
 import { toLocalInput } from '../lib/format';
 import { useCreateTask, type WorkspaceData } from './data';
 import { departmentOptions, memberOptions, priorityOptions, sizeOptions, suggestDue } from './options';
@@ -23,6 +24,11 @@ export function NewTaskModal({ open, onClose, ws }: { open: boolean; onClose: ()
   const [dueTouched, setDueTouched] = useState(false);
   const [sizeTouched, setSizeTouched] = useState(false);
   const sized = ws.features?.taskSize !== false;
+  // Weighted scheduling: the server weighs the task (AI when it's set up) and suggests a deadline
+  // that allows for the work already waiting on the person it's for.
+  const [plan, setPlan] = useState<TaskPlan | null>(null);
+  const [planning, setPlanning] = useState(false);
+  const asked = useRef(0);
 
   useEffect(() => {
     if (open) {
@@ -35,6 +41,7 @@ export function NewTaskModal({ open, onClose, ws }: { open: boolean; onClose: ()
       setDue(defaultDue());
       setDueTouched(false);
       setSizeTouched(false);
+      setPlan(null);
     }
   }, [open, isManager, ws.members, ws.me.userId]);
 
@@ -43,10 +50,33 @@ export function NewTaskModal({ open, onClose, ws }: { open: boolean; onClose: ()
   useEffect(() => {
     if (!open || sizeTouched || !title.trim()) return;
     const guess = estimateSize(title, description);
-    if (guess === size) return;
     setSize(guess);
     if (!dueTouched) setDue(defaultDue(guess));
-  }, [open, title, description, sizeTouched, dueTouched, size]);
+  }, [open, title, description, sizeTouched, dueTouched]);
+
+  // A moment after typing stops, the weighted plan replaces that first guess.
+  const sizeKey = sizeTouched ? size : null; // a size picked by hand is planned around; a guessed one isn't re-asked
+  useEffect(() => {
+    if (!open || title.trim().length < 4 || (sizeTouched && dueTouched)) return;
+    const id = ++asked.current;
+    const timer = window.setTimeout(async () => {
+      setPlanning(true);
+      try {
+        const r = await api.post<{ plan: TaskPlan }>('/tasks/plan', { title, description, assigneeId, priority, size: sizeTouched ? size : null });
+        if (id !== asked.current) return;
+        setPlan(r.plan);
+        if (!sizeTouched) setSize(r.plan.size);
+        if (!dueTouched) setDue(toLocalInput(new Date(r.plan.dueAt)));
+      } catch {
+        // The quick guess above stays.
+      } finally {
+        if (id === asked.current) setPlanning(false);
+      }
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [open, title, description, assigneeId, priority, sizeTouched, dueTouched, sizeKey]);
+  const sizeHint = sizeTouched || !title.trim() ? undefined : planning && !plan ? 'Weighing it…' : plan ? `${plan.method === 'ai' ? 'AI · ' : ''}${plan.sizeReason}` : 'Guessed from the title. Change it if it’s bigger or smaller.';
+  const dueHint = dueTouched ? undefined : plan ? plan.dueReason : sized ? `A fair deadline for a ${SIZE_META[size].label.toLowerCase()} task. Change it if you need to.` : undefined;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -88,7 +118,7 @@ export function NewTaskModal({ open, onClose, ws }: { open: boolean; onClose: ()
             <Select value={priority} onChange={setPriority} options={priorityOptions} aria-label="Priority" />
           </Field>
           {sized && (
-            <Field label="Size" hint={!sizeTouched && title.trim() ? 'Guessed from the title. Change it if it’s bigger or smaller.' : undefined}>
+            <Field label="Size" hint={sizeHint}>
               <Select
                 value={size}
                 onChange={(v) => {
@@ -103,7 +133,7 @@ export function NewTaskModal({ open, onClose, ws }: { open: boolean; onClose: ()
             </Field>
           )}
           <div className={sized ? 'sm:col-span-2' : undefined}>
-            <Field label="Due" hint={sized && !dueTouched ? `A fair deadline for a ${SIZE_META[size].label.toLowerCase()} task. Change it if you need to.` : undefined}>
+            <Field label="Due" hint={dueHint}>
               <DateTimePicker
                 value={due}
                 onChange={(v) => {

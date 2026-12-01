@@ -417,6 +417,21 @@ export interface TaskDetail {
   events: LedgerEvent[];
 }
 
+/** Weighted scheduling: how big a new task is and a fair deadline for whoever gets it. */
+export interface TaskPlan {
+  size: TaskSize;
+  /** One line a manager reads under the size ("Editing a 1-hour video is about a day of work."). */
+  sizeReason: string;
+  /** 'ai' when Claude weighed it; 'rules' for the built-in word rules. */
+  method: 'ai' | 'rules';
+  dueAt: string;
+  /** Why that deadline: the size, and the work already waiting on the person. */
+  dueReason: string;
+  openTasks: number;
+  hoursAhead: number;
+  extraDays: number;
+}
+
 /** Where a period's tasks are now, by the board's lanes (blocked ones wait off the board). */
 export interface WorkStages {
   notStarted: number;

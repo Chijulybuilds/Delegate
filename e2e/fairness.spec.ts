@@ -2,11 +2,13 @@ import { expect, test } from '@playwright/test';
 import { card, choose, loginAs, resetDemo } from './helpers';
 
 test.describe('Fair Insights', () => {
+  // The sample workspace runs on Lagos time; deadlines are suggested in the workspace's time zone.
+  test.use({ timezoneId: 'Africa/Lagos' });
   test.beforeEach(async ({ request }) => {
     await resetDemo(request);
   });
 
-  test('a task’s size is guessed from its title, and the size suggests a fair deadline', async ({ page }) => {
+  test('weighted scheduling: a task is weighed from its words, and its deadline allows for the person’s workload', async ({ page }) => {
     await loginAs(page, 'demo-ada');
     await page.getByTestId('new-task').click();
     const title = page.getByTestId('task-title');
@@ -14,8 +16,8 @@ test.describe('Fair Insights', () => {
     await expect(page.getByTestId('task-size')).toHaveAttribute('data-value', 'xs');
     await title.fill('Edit the 1-hour conference video');
     await expect(page.getByTestId('task-size')).toHaveAttribute('data-value', 'l');
-    await expect(page.getByText('A fair deadline for a large task.')).toBeVisible();
-    await expect(page.getByTestId('task-due')).toContainText('18:00'); // tomorrow evening
+    await expect(page.getByText(/A fair time for a large task\. \w+ has/)).toBeVisible(); // and the assignee's workload
+    await expect(page.getByTestId('task-due')).toContainText('18:00'); // an evening deadline
     await page.getByTestId('task-submit').click();
     await card(page, 'Edit the 1-hour conference video').click();
     await expect(page.getByTestId('drawer-size')).toHaveAttribute('data-value', 'l');

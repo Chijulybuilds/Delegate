@@ -28,6 +28,7 @@ import { DriveService } from './services/drive.js';
 import { IntegrationService } from './services/integrations.js';
 import { createMailer, type Mailer } from './services/mail.js';
 import { FeedbackService } from './services/feedback.js';
+import { PlannerService } from './services/planner.js';
 import { MetricsService } from './services/metrics.js';
 import { Notifier } from './services/notify.js';
 import { WorkspaceService } from './services/workspace.js';
@@ -74,7 +75,8 @@ export function createServices(deps: AppDeps) {
   const sizer = deps.sizer ?? createSizer(config);
   const voice = new VoiceService({ config, store, workspace, metrics, http });
   const feedback = new FeedbackService(store, config, mailer);
-  return { secrets, billing, notifier, drive, workspace, commands, integrations, metrics, automation, admin, mailer, ai, account, sizer, voice, feedback };
+  const planner = new PlannerService(store, sizer);
+  return { secrets, billing, notifier, drive, workspace, commands, integrations, metrics, automation, admin, mailer, ai, account, sizer, voice, feedback, planner };
 }
 
 export function createApp(deps: AppDeps): Express & { services: Services } {
@@ -180,7 +182,7 @@ export function createApp(deps: AppDeps): Express & { services: Services } {
   const member = Router();
   member.use(requireUser(store, verifier), requireMember(store));
   member.use(saasRoutes({ store, billing: s.billing, integrations: s.integrations, automation: s.automation, workspace: s.workspace, drive: s.drive }));
-  member.use(workspaceRoutes({ store, workspace: s.workspace, metrics: s.metrics, billing: s.billing, account: s.account, sizer: s.sizer, feedback: s.feedback }));
+  member.use(workspaceRoutes({ store, workspace: s.workspace, metrics: s.metrics, billing: s.billing, account: s.account, sizer: s.sizer, feedback: s.feedback, planner: s.planner }));
   member.use(voiceRoutes(s.voice));
   app.use('/api', member);
   app.use('/api', notFoundHandler);
