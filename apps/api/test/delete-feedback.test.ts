@@ -55,3 +55,15 @@ describe('beta feedback', () => {
     expect(store.feedback[1]).toMatchObject({ userId: 'demo-tunde', role: 'member', kind: 'problem', rating: 4, page: '/app' });
   });
 });
+
+describe('proof files', () => {
+  it('an empty file (0 bytes) is refused with a plain explanation, not a number error', async () => {
+    const { store, app, login, auth } = await setup();
+    const task = [...store.tasks.values()].find((t) => t.assigneeId === 'demo-tunde' && t.status === 'in_progress')!;
+    const tunde = await login('demo-tunde');
+    const res = await request(app).post(`/api/tasks/${task.id}/proof-uploads`).set(auth(tunde)).send({ fileName: 'Screenshot 2026-12-01.png', size: 0 }).expect(400);
+    expect(res.body.error.message).toContain('That file is empty (0 bytes)');
+    const upload = await request(app).post(`/api/tasks/${task.id}/proof-files`).set(auth(tunde)).attach('file', Buffer.alloc(0), 'Screenshot.png').expect(400);
+    expect(upload.body.error.message).toMatch(/empty|Choose a file/);
+  });
+});

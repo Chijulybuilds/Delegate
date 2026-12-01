@@ -34,10 +34,17 @@ test.describe.serial('Accountability loop: Red → Amber → Green → Blue ✓'
     await page.getByTestId('proof-submit').click();
     await expect(page.getByText('Add a link, a note or a file as proof')).toBeVisible();
 
+    // An empty file (a screenshot still in OneDrive, say) is explained and left out, not a cryptic error.
+    await page.getByTestId('proof-file').setInputFiles({ name: 'Screenshot 2026-12-01.png', mimeType: 'image/png', buffer: Buffer.alloc(0) });
+    await expect(page.getByText(/is empty \(0 bytes\)/)).toBeVisible();
+    await expect(page.getByTestId('proof-form')).not.toContainText('Screenshot 2026-12-01.png');
+
     await page.getByTestId('proof-url').fill('https://docs.example.com/q4-vendor-summary');
     await page.getByTestId('proof-note').fill('Summary sent to finance — 12 vendors, 3 flagged for renegotiation.');
+    await page.getByTestId('proof-file').setInputFiles({ name: 'vendors.png', mimeType: 'image/png', buffer: Buffer.from('a real screenshot') });
     await page.getByTestId('proof-submit').click();
     await expect(page.getByTestId('proof-list')).toContainText('docs.example.com/q4-vendor-summary');
+    await expect(page.getByTestId('proof-list')).toContainText('vendors.png');
     await page.keyboard.press('Escape');
     await expect(lane(page, 'done').locator(sel(title))).toBeVisible();
   });

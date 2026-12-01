@@ -12,7 +12,10 @@ import type { PlannerService } from '../services/planner.js';
 import type { Ctx, WorkspaceService } from '../services/workspace.js';
 import type { Store } from '../store/types.js';
 
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024, files: 1 } });
+
+/** A file the browser says is 0 bytes: usually one in OneDrive or iCloud that isn't downloaded to this device yet. */
+const EMPTY_FILE = 'That file is empty (0 bytes). If it’s in OneDrive or iCloud, open it once so it downloads, then attach it again, or choose another copy.';
 
 const ctxOf = (req: Request): Ctx => ({ userId: req.user!.id, orgId: req.member!.orgId, role: req.member!.role });
 const id = z.string().min(1).max(64);
@@ -212,12 +215,18 @@ export function workspaceRoutes(deps: {
 
   /** Step 1 of a proof upload: direct-to-storage URL (Supabase) or "send it to the API" (demo). */
   r.post('/tasks/:id/proof-uploads', async (req, res) => {
-    const body = z.object({ fileName: z.string().min(1).max(200), size: z.number().int().min(1) }).parse(req.body);
+    const body = z
+      .object({
+        fileName: z.string().min(1, 'The file needs a name').max(200, 'That file name is too long. Rename it and try again.'),
+        size: z.number().int().min(1, EMPTY_FILE),
+      })
+      .parse(req.body);
     res.json(await workspace.prepareProofUpload(ctxOf(req), String(req.params.id), body.fileName, body.size));
   });
 
   r.post('/tasks/:id/proof-files', upload.single('file'), async (req, res) => {
     if (!req.file) throw badRequest('Choose a file to upload');
+    if (req.file.size === 0) throw badRequest(EMPTY_FILE);
     res.status(201).json(await workspace.uploadProofFile(ctxOf(req), String(req.params.id), req.file));
   });
 

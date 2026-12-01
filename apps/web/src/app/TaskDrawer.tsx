@@ -417,6 +417,13 @@ function Chat({ taskId, comments, ws }: { taskId: string; comments: Array<{ id: 
   );
 }
 
+/** Why a picked file can't be sent, in plain words (checked before anything is uploaded). */
+function fileProblem(f: File): string | null {
+  if (f.size === 0) return `“${f.name}” is empty (0 bytes). If it’s in OneDrive or iCloud, open it once so it downloads, then attach it again, or choose another copy.`;
+  if (f.size > 25 * 1024 * 1024) return `“${f.name}” is bigger than 25 MB. Share a link to it instead.`;
+  return null;
+}
+
 type ProofDraft = { kind: 'link' | 'note' | 'file'; url?: string; note?: string; filePath?: string; fileName?: string; attestation?: string };
 
 function SubmitProofModal({ open, onClose, taskId }: { open: boolean; onClose: () => void; taskId: string }) {
@@ -465,6 +472,13 @@ function SubmitProofModal({ open, onClose, taskId }: { open: boolean; onClose: (
     if (drive) proofs.push({ kind: 'link', attestation: drive.attestation });
     try {
       if (file) {
+        const problem = fileProblem(file);
+        if (problem) {
+          toast.error(problem);
+          setFile(null);
+          setStage('idle');
+          return;
+        }
         setStage('uploading');
         proofs.push(await uploadFile(file));
       }
@@ -499,11 +513,33 @@ function SubmitProofModal({ open, onClose, taskId }: { open: boolean; onClose: (
           <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Shipped the v2 sequence, 5 emails live, UTM tags verified." maxLength={2000} data-testid="proof-note" />
         </Field>
         <div className="grid gap-2 sm:grid-cols-2">
-          <label className="flex cursor-pointer items-center gap-3 rounded-2xl border border-dashed border-line-2 bg-milk px-4 py-3 text-sm text-mute hover:border-ink">
-            <Paperclip className="size-4 shrink-0" />
-            <span className="truncate">{file ? file.name : 'Attach a file (max 25 MB)'}</span>
-            <input type="file" className="sr-only" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
-          </label>
+          <div className="relative">
+            <label className="flex cursor-pointer items-center gap-3 rounded-2xl border border-dashed border-line-2 bg-milk px-4 py-3 pr-10 text-sm text-mute hover:border-ink">
+              <Paperclip className="size-4 shrink-0" />
+              <span className="truncate">{file ? file.name : 'Attach a file (max 25 MB)'}</span>
+              <input
+                type="file"
+                className="sr-only"
+                onChange={(e) => {
+                  const picked = e.target.files?.[0] ?? null;
+                  e.target.value = ''; // the same file can be picked again after a problem
+                  const problem = picked ? fileProblem(picked) : null;
+                  if (problem) {
+                    toast.error(problem);
+                    setFile(null);
+                    return;
+                  }
+                  setFile(picked);
+                }}
+                data-testid="proof-file"
+              />
+            </label>
+            {file && (
+              <button type="button" onClick={() => setFile(null)} className="absolute right-2.5 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-full text-mute hover:bg-ink/5 hover:text-ink" aria-label="Remove the file">
+                <X className="size-4" />
+              </button>
+            )}
+          </div>
           {config?.integrations.googleDrive ? (
             <button type="button" onClick={fromDrive} disabled={stage !== 'idle'} className="flex items-center gap-3 rounded-2xl border border-dashed border-line-2 bg-milk px-4 py-3 text-left text-sm text-mute hover:border-ink disabled:opacity-60" data-testid="proof-drive">
               <HardDrive className="size-4 shrink-0" />
