@@ -25,6 +25,8 @@ from ai_voice import hear, load_chatterbox, speak  # noqa: E402
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONVO = os.path.join(HERE, 'convo')
 REF = os.environ.get('TUT_AI_REF')
+# The assistant's voice: a sample of it (TUT_LUMI_REF), or Chatterbox's own voice.
+LUMI_REF = os.environ.get('TUT_LUMI_REF') or None
 TAKES = int(os.environ.get('TUT_TAKES', '3'))
 # The assistant: warm and bright. The person: their natural pace (a copy of the voice talks slowly,
 # so it's eased up a little).
@@ -49,7 +51,7 @@ def main():
         best = None
         for take in range(TAKES):
             dest = os.path.join(takes_dir, f"{line['id']}-{take}.wav")
-            seconds = speak(tts, line.get('say', text), dest, ref=REF if who == 'you' else None, pad=0.12, seed=11 + i * 10 + take, split=False, **STYLE[who])
+            seconds = speak(tts, line.get('say', text), dest, ref=REF if who == 'you' else LUMI_REF, pad=0.12, seed=11 + i * 10 + take, split=False, **STYLE[who])
             understood, wpm, heard = hear(*sf.read(dest, dtype='float32'), text)
             score = understood - abs(wpm - TARGET_WPM[who]) / 400
             print(f"   {line['id']} take {take}: {seconds:.1f}s, {understood:.0%} understood, {wpm:.0f} wpm: {heard}", flush=True)
