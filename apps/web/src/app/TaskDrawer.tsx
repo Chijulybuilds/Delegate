@@ -10,7 +10,7 @@ import { pickDriveFile } from '../lib/google';
 import { getSupabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { clock, dueLabel, timeAgo, toLocalInput } from '../lib/format';
-import { memberName, useBoard, useComment, useDeleteTask, useMarkTaskRead, useNotifications, useTaskDetail, useTransition, useUpdateTask, type WorkspaceData } from './data';
+import { memberName, memberPhoto, useBoard, useComment, useDeleteTask, useMarkTaskRead, useNotifications, useTaskDetail, useTransition, useUpdateTask, type WorkspaceData } from './data';
 import { ReassignModal } from './ReassignModal';
 import { RecallModal } from './RecallModal';
 import { memberOptions, priorityOptions, sizeOptions } from './options';
@@ -191,7 +191,7 @@ function DrawerBody({ taskId, intent, onClose, ws }: { taskId: string; intent: s
           <dl className="mt-6 grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-line bg-line text-sm">
             <Meta label="Assignee">
               <span className="flex min-w-0 items-center gap-2 font-medium">
-                <Avatar name={memberName(ws.members, task.assigneeId)} size={20} />
+                <Avatar name={memberName(ws.members, task.assigneeId)} src={memberPhoto(ws.members, task.assigneeId)} size={20} />
                 <span className="truncate">{memberName(ws.members, task.assigneeId)}</span>
                 {reassignable && (
                   <button onClick={() => setReassigning(true)} className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium text-mute transition-colors hover:bg-ink/[0.06] hover:text-ink" data-testid="action-reassign">
@@ -394,7 +394,7 @@ function Chat({ taskId, comments, ws }: { taskId: string; comments: Array<{ id: 
             const mine = c.authorId === ws.me.userId;
             return (
               <motion.div key={c.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: EASE }} className={cx('flex gap-2.5', mine && 'flex-row-reverse')}>
-                <Avatar name={memberName(ws.members, c.authorId)} size={26} />
+                <Avatar name={memberName(ws.members, c.authorId)} src={memberPhoto(ws.members, c.authorId)} size={26} />
                 <div className={cx('max-w-[78%] rounded-2xl px-3.5 py-2 text-sm', mine ? 'rounded-tr-md bg-ink text-milk' : 'rounded-tl-md border border-line bg-paper')}>
                   <p className="whitespace-pre-wrap">{c.body}</p>
                   <p className={cx('mt-1 text-[0.6875rem]', mine ? 'text-milk/50' : 'text-faint')}>

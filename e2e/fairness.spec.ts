@@ -91,7 +91,14 @@ test.describe('Fair Insights', () => {
     await page.getByRole('link', { name: 'Insights' }).click();
     await expect(page.getByRole('heading', { name: 'My insights' })).toBeVisible();
     await expect(page.getByTestId('my-tiles')).toContainText('Tasks finished');
-    await expect(page.getByTestId('my-tiles')).toContainText('Approved first time'); // a plain list
+    await expect(page.getByTestId('my-tiles')).toContainText('Points');
+    // The same kind of picture as the owner's, of their own work: a ring, how well, points by size, progress.
+    await expect(page.getByTestId('section-team')).toContainText('Where my tasks are now');
+    await expect(page.getByTestId('donut')).toBeVisible();
+    await expect(page.getByTestId('my-quality')).toContainText('On time');
+    await expect(page.getByTestId('my-quality')).toContainText('Approved first time');
+    await expect(page.getByTestId('points-size-row')).toHaveCount(5);
+    await expect(page.getByTestId('per-day')).toBeVisible();
     await expect(page.getByTestId('leaderboard-row')).toHaveCount(0); // no leaderboard
     await expect(page.getByText('Sara Idowu')).toHaveCount(0); // no teammates
     await expect(page.getByText('Standup', { exact: true })).toHaveCount(0); // the team standup is the owner's

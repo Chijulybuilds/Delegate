@@ -107,6 +107,23 @@ test.describe('Collaboration', () => {
     await expect(page.getByTestId('chat-list')).toContainText('Looks sharp — send it to the board by five.');
   });
 
+  test('the chat shows each person’s profile picture, not just their initials', async ({ page }) => {
+    // Give everyone a photo, as signing up with Google does.
+    const photo = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#2b7fff"/></svg>')}`;
+    await page.route('**/api/workspace', async (route) => {
+      const res = await route.fetch();
+      const body = await res.json();
+      body.members = body.members.map((m: { avatarUrl: string | null }) => ({ ...m, avatarUrl: photo }));
+      await route.fulfill({ response: res, json: body });
+    });
+    await loginAs(page, 'demo-ada');
+    await card(page, 'Finalize Q4 board deck').click();
+    await page.getByTestId('chat-input').fill('Photo check');
+    await page.getByTestId('chat-input').press('Enter');
+    await expect(page.getByTestId('chat-list')).toContainText('Photo check');
+    await expect(page.getByTestId('chat-list').locator(`img[src="${photo}"]`).first()).toBeVisible();
+  });
+
   test('only the owner sees the invite code', async ({ page }) => {
     await loginAs(page, 'demo-kemi'); // a manager
     await page.getByRole('link', { name: 'Team', exact: true }).click();

@@ -10,14 +10,15 @@ import { Avatar, Button, cx, EASE, Modal, Segmented, Select, Spinner } from '../
 import { useAuth } from '../lib/auth';
 import { pct } from '../lib/format';
 import { useSizeTasks, useVelocity, useWorkspace } from './data';
-import { LeadersTile, MyList, OnTimeTile, Tile, TopNumbers, WhereTile } from './InsightsTeam';
+import { HowWellTile, LeadersTile, MyNumbers, OnTimeTile, PointsTile, Tile, TopNumbers, WhereTile } from './InsightsTeam';
 import { sizeOptions } from './options';
 import StandupPage from './StandupPage';
 
 /**
  * Insights, on one screen. The owner sees the team: how it's doing and where its tasks are, who's
- * leading, everyone's points, who's on time, and tasks finished per day. Team members see the same
- * for their own work only. The full table ("All numbers") and the morning brief open on top.
+ * leading, everyone's points, who's on time, and tasks finished per day. Team members see their
+ * own work only: their numbers, where their tasks are, how well, what earned their points, progress.
+ * The full table ("All numbers") and the morning brief open on top.
  * Pick a period, a day (calendar, or click a bar) or a size of task; everything follows.
  */
 
@@ -77,11 +78,11 @@ export default function VelocityPage({ openBrief = false }: { openBrief?: boolea
   const before = day ? 'the day before' : `the ${days} days before`;
 
   const progress = data && (
-    <Tile title="Progress over time" aside={<span className="hidden text-xs text-faint sm:inline">Tasks finished each day · click a day to see just that day</span>} testId="per-day">
+    <Tile title="Progress over time" aside={<span className="hidden text-xs text-faint sm:inline">{personal ? 'Tasks you finished each day · click a day' : 'Tasks finished each day · click a day to see just that day'}</span>} testId="per-day">
       <ColumnChart
         title="Tasks finished per day"
         unit="finished"
-        height={170}
+        height={personal ? 250 : 170}
         selected={day && dates.includes(day) ? dates.indexOf(day) : null}
         onSelect={(i) => set({ day: i === null ? null : dates[i]! })}
         data={data.daily.map((d) => {
@@ -128,8 +129,16 @@ export default function VelocityPage({ openBrief = false }: { openBrief?: boolea
       ) : isLoading || !data || !ws ? (
         <Spinner />
       ) : personal ? (
-        <div className={cx('transition-opacity', isPlaceholderData && 'opacity-60')}>
-          <MyList data={data} scope={scope} before={before} />
+        <div className={cx('space-y-4 transition-opacity', isPlaceholderData && 'opacity-60')}>
+          <MyNumbers data={data} scope={scope} before={before} />
+          <div className="grid gap-4 lg:grid-cols-2">
+            <WhereTile data={data} scope={scope} personal />
+            <HowWellTile data={data} />
+          </div>
+          <div className="grid gap-4 lg:grid-cols-2">
+            <PointsTile data={data} />
+            {progress}
+          </div>
         </div>
       ) : (
         <div className={cx('space-y-4 transition-opacity', isPlaceholderData && 'opacity-60')}>

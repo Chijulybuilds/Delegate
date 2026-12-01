@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useToast } from '../components/Toast';
 import { Avatar, Button, DateTimePicker, Field, Modal, Select, StatusBadge, Textarea } from '../components/ui';
 import { toLocalInput } from '../lib/format';
-import { memberName, useRecall, type WorkspaceData } from './data';
+import { memberName, memberPhoto, useRecall, type WorkspaceData } from './data';
 import { memberOptions } from './options';
 
 /**
@@ -57,7 +57,7 @@ export function RecallModal({ task, ws, onClose, onDone }: { task: Task | null; 
           </div>
           <p className="mt-2 font-medium">{task.title}</p>
           <p className="mt-1 flex items-center gap-2 text-xs text-mute">
-            <Avatar name={memberName(ws.members, task.assigneeId)} size={18} />
+            <Avatar name={memberName(ws.members, task.assigneeId)} src={memberPhoto(ws.members, task.assigneeId)} size={18} />
             {memberName(ws.members, task.assigneeId)}
             {task.status === 'approved' && ' · audited, the record stays as it is'}
           </p>

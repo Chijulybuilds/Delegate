@@ -480,8 +480,14 @@ export interface VelocityRow {
   onTimeRate: number | null;
   /** Share approved at the first audit, without changes requested (of the audited ones). */
   firstTimeRate: number | null;
+  /** Finished tasks that have been checked (audited)… */
+  checked: number;
+  /** …and of those, how many were approved without being sent back. */
+  firstTime: number;
   /** How many tasks of each size they finished. */
   sizeMix: Record<TaskSize, number>;
+  /** The points those tasks earned, by size. */
+  sizePoints: Record<TaskSize, number>;
   /** Where their tasks from this period are now. */
   stages: WorkStages;
   /** Not finished yet, right now: open or in motion. */
@@ -521,7 +527,7 @@ export interface VelocityResponse {
   };
   rows: VelocityRow[];
   /** The period just before this one, as long as it, to compare with. */
-  previous: { completed: number; assigned: number; onTimeRate: number | null };
+  previous: { completed: number; assigned: number; points: number; onTimeRate: number | null };
   /** Right now, whatever the period: overdue, blocked, and waiting for the audit (oldest first). */
   attention: { overdue: AttentionTask[]; blocked: AttentionTask[]; toAudit: AttentionTask[] };
   /** Finished per day (workspace time), oldest first, with the points earned. */

@@ -245,6 +245,12 @@ export function memberName(members: Member[] | undefined, id: string | null | un
   return members?.find((m) => m.userId === id)?.fullName ?? 'Former member';
 }
 
+/** Their profile picture (the one from the account they signed up with), or null for initials. */
+export function memberPhoto(members: Member[] | undefined, id: string | null | undefined): string | null {
+  if (!id) return null;
+  return members?.find((m) => m.userId === id)?.avatarUrl ?? null;
+}
+
 /* ------------------------------------------------------------------ SaaS: billing, integrations, notifications, playbooks */
 
 export function useBilling() {

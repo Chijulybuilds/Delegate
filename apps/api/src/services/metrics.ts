@@ -253,7 +253,10 @@ export class MetricsService {
         avgHoursToGreen: avg(mine.map((d) => d.turnaround)),
         ...timeliness(had),
         firstTimeRate: rate(mine, (d) => d.firstTime),
+        checked: mine.filter((d) => d.firstTime !== null).length,
+        firstTime: mine.filter((d) => d.firstTime === true).length,
         sizeMix,
+        sizePoints: Object.fromEntries(TASK_SIZES.map((z) => [z, pointsOf(mine.filter((d) => d.size === z))])) as Record<TaskSize, number>,
         stages,
         openNow: open.length,
         overdueNow: open.filter((t) => t.dueAt && time(t.dueAt) < now).length,
@@ -281,7 +284,7 @@ export class MetricsService {
     };
 
     const hadBefore = tasks.filter((t) => inPeriodOf(t, before, allDays[0]!.start - span) && t.status !== 'blocked');
-    const previous = { completed: shippedBefore.length, assigned: hadBefore.length, onTimeRate: timeliness(hadBefore, judgedBefore, before.end).onTimeRate };
+    const previous = { completed: shippedBefore.length, assigned: hadBefore.length, points: pointsOf([...judgedBefore.values()]), onTimeRate: timeliness(hadBefore, judgedBefore, before.end).onTimeRate };
 
     return {
       scope: viewer && viewer.role !== 'owner' ? 'me' : 'team',

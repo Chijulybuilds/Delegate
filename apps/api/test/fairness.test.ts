@@ -92,9 +92,12 @@ describe('the leaderboard', () => {
     expect(sara!.points).toBe(40); // 5 × Large (8 points)
     expect(maya!.points).toBe(25); // 25 × Quick (1 point)
     expect(leo!.points).toBe(2);
-    expect(sara!).toMatchObject({ completed: 5, assigned: 5, onTimeRate: 1 });
+    expect(sara!).toMatchObject({ completed: 5, assigned: 5, onTimeRate: 1, checked: 5, firstTime: 5 });
     expect(sara!.sizeMix).toMatchObject({ l: 5, xs: 0 });
     expect(maya!.sizeMix).toMatchObject({ xs: 25 });
+    // What earned their points, by size.
+    expect(sara!.sizePoints).toMatchObject({ l: sara!.points, xs: 0 });
+    expect(maya!.sizePoints).toMatchObject({ xs: maya!.points, l: 0 });
     // Nobody with nothing finished sits above someone with work done.
     expect(v.rows.slice(3).every((r) => r.points === 0)).toBe(true);
   });
@@ -141,7 +144,7 @@ describe('the leaderboard', () => {
     });
     const v = await get({ days: '7' });
     expect(v.team.completed).toBe(2);
-    expect(v.previous).toMatchObject({ completed: 1, assigned: 1, onTimeRate: 1 });
+    expect(v.previous).toMatchObject({ completed: 1, assigned: 1, points: 4, onTimeRate: 1 });
   });
 
   it('a size filter compares people on that kind of work only; unsized tasks are estimated from their words', async () => {
