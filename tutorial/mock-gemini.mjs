@@ -134,6 +134,7 @@ function converse(ws) {
   }
 
   async function script() {
+    await sleep(600); // the moment a real assistant takes to answer
     await say('l1');
     await sleep(700);
     await hear('y1');

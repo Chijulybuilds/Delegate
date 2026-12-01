@@ -747,15 +747,17 @@ const SCENES = [
       await d.spot(d.page.getByRole('dialog', { name: 'Task details' }), 'Why it’s stuck, and who it’s waiting on', 3000, { side: 'left' });
       await d.cue('then you can unblock it');
       await d.spot('[data-testid="drawer-actions"]', 'Unblock it, or bring it back to today', 3400);
-      await d.cue("if someone's too busy", { early: 0.5 });
+      // Back to the board in the pause before the next sentence, so it's ready when it starts.
+      await d.cue('today', { early: -0.3 });
       await d.page.keyboard.press('Escape');
       await d.nav('today');
+      await d.cue("if someone's too busy", { early: 0 });
       const onboarding = card('Ship onboarding email sequence v2');
       await d.hover(`${onboarding} [data-testid="quick-reassign"]`, 300);
-      await d.cue('reassign the task', { early: 0.3 });
+      await d.cue('reassign the task', { early: 0.45 });
       await d.click(`${onboarding} [data-testid="quick-reassign"]`, { after: 80, move: 150 });
-      await d.cue('pick the new person', { early: 0.6 });
-      await d.pick('reassign-to', 'demo-leo', { move: 360 });
+      await d.cue('pick the new person', { early: 0.9 });
+      await d.pick('reassign-to', 'demo-leo', { move: 280 });
       await d.cue('add a note', { early: 0.4 });
       await d.typeUntil('[data-testid="reassign-note"]', 'Tunde is busy today.', 'and it starts again');
       await d.cue('and it starts again', { early: 0.3 });
@@ -804,7 +806,8 @@ const SCENES = [
       await d.nav('today');
       await d.cue('you just say');
       await d.spot('[data-testid="voice-wake-hint"]', 'Listening for “Hey Lumi”', 2000, { side: 'above' });
-      await d.cue('hey lumi', { early: -0.4 });
+      // It wakes once "Hey Lumi" has been said (just after the last syllable), as a real wake word does.
+      await d.cue('hey lumi', { early: -0.75 });
       await d.page.evaluate(() => window.__say('hey Lumi'));
       await d.page.locator('[data-testid="voice-panel"]').waitFor();
       // The conversation plays out by itself (captions on screen), then it says goodbye.

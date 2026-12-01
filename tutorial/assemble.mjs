@@ -74,12 +74,13 @@ const TARGET_LUFS = -14;
 const cleaned = new Map();
 function cleanVoice(file, chain = CHAIN) {
   if (cleaned.has(file)) return cleaned.get(file);
-  const measure = spawnSync('ffmpeg', ['-hide_banner', '-nostdin', '-i', file, '-af', `${chain},ebur128=framelog=quiet`, '-f', 'null', '-'], { encoding: 'utf8' });
+  // Measured as it will be heard: in stereo (a mono measurement reads up to 3 dB quieter).
+  const measure = spawnSync('ffmpeg', ['-hide_banner', '-nostdin', '-i', file, '-af', `${chain},aformat=channel_layouts=stereo,ebur128=framelog=quiet`, '-f', 'null', '-'], { encoding: 'utf8' });
   const loudness = Number((measure.stderr.match(/^\s+I:\s+(-?[\d.]+) LUFS/gm) ?? []).pop()?.match(/-?[\d.]+/)?.[0]);
   if (!Number.isFinite(loudness)) throw new Error(`couldn't measure the loudness of ${file}`);
   // The limiter shaves the loudest peaks, which costs a little loudness: aim slightly above the target.
   const synthetic = chain === STUDIO_CHAIN;
-  const gain = TARGET_LUFS - loudness + (synthetic ? 0 : 0.8);
+  const gain = TARGET_LUFS - loudness + (synthetic ? 0 : 0.4);
   const out = path.join(MIXED, `voice-${path.basename(file).replace(AUDIO, '')}.wav`);
   run(['-i', file, '-af', `${chain},volume=${gain.toFixed(2)}dB,alimiter=limit=${synthetic ? 0.84 : 0.891}:attack=4:release=60:level=false`, '-ar', '48000', '-ac', '2', out]);
   cleaned.set(file, out);
@@ -174,7 +175,7 @@ if (MUSIC) {
     '-i', voiceTrack,
     '-stream_loop', '-1', '-i', MUSIC,
     '-filter_complex',
-    `[1:a]${bed}[m];[0:a]asplit=2[v][key];[m][key]sidechaincompress=threshold=0.02:ratio=4:attack=60:release=700:makeup=1[duck];[v][duck]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.891:level=false[a]`,
+    `[1:a]${bed}[m];[0:a]asplit=2[v][key];[m][key]sidechaincompress=threshold=0.02:ratio=4:attack=60:release=700:makeup=1[duck];[v][duck]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.85:level=false[a]`,
     '-map', '[a]', '-t', total.toFixed(3), '-ar', '48000', '-ac', '2', mixTrack,
   ]);
   run(['-i', path.join(MIXED, 'voice-only.mp4'), '-i', mixTrack, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', final]);
