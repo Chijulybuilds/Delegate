@@ -20,7 +20,9 @@ Chatterbox (TUT_AI_ENGINE=chatterbox) can also speak in a copy of a real voice, 
     TUT_AI_ENGINE=chatterbox TUT_AI_REF=tutorial/voice/clean/sample.wav TUT_AI_OUT=tutorial/voice/raw \
       TUT_ONLY=m1,m2 python tutorial/ai_voice.py
 """
+import difflib
 import os
+import re
 import subprocess
 import sys
 
@@ -59,6 +61,8 @@ PAUSE = 0.42  # seconds between sentences
 TEMPO = float(os.environ.get('TUT_AI_TEMPO', '0.88'))
 # A sample of the voice to speak in (Chatterbox only); without one it uses its own voice.
 REF = os.environ.get('TUT_AI_REF') or None
+# Say each sentence up to this many times and keep the clearest (needs faster-whisper).
+TAKES = int(os.environ.get('TUT_AI_TAKES', '1'))
 
 
 def stretch(path, tempo):
@@ -71,7 +75,6 @@ def stretch(path, tempo):
 
 
 def sentences(text):
-    import re
     return [s.strip() for s in re.split(r'(?<=[.!?])\s+(?=[A-Z"“])', text) if s.strip()]
 
 
@@ -84,15 +87,63 @@ def load_chatterbox():
     return ChatterboxTTS.from_pretrained(device='cpu')
 
 
-def speak(tts, text, dest, *, ref=None, exaggeration=EXAGGERATION, pace=PACE, tempo=TEMPO, pause=PAUSE, pad=0.3, seed=7):
-    """One passage, a sentence at a time (steadier than all at once), with a pause between sentences."""
+# Names a speech recogniser spells its own way: they count as heard.
+NAMES = {'tunde', "tunde's", 'tundes', 'bakare', 'ada', 'sara', "sara's", 'saras', 'lumi', 'brightpath'}
+_whisper = None
+
+
+def words(text):
+    text = text.lower().replace('’', "'").replace('p.m.', 'pm').replace('6 pm', 'six pm').replace('6pm', 'six pm')
+    return re.findall(r"[a-z']+", text)
+
+
+def hear(wav, rate, text):
+    """How much of `text` a speech recogniser (faster-whisper, offline) understands in `wav` (0-1),
+    how fast it's said (words a minute) and what it heard."""
+    global _whisper
+    if _whisper is None:
+        from faster_whisper import WhisperModel
+
+        _whisper = WhisperModel('small.en', device='cpu', compute_type='int8')
+    if rate != 16000:
+        wav = np.interp(np.arange(0, len(wav), rate / 16000), np.arange(len(wav)), wav).astype(np.float32)
+    segments, _ = _whisper.transcribe(wav, word_timestamps=True, beam_size=5, language='en')
+    heard = [w for seg in segments for w in seg.words]
+    want = [w for w in words(text) if w not in NAMES]
+    got = [w for w in words(''.join(h.word for h in heard)) if w in set(want)]
+    understood = difflib.SequenceMatcher(a=want, b=got, autojunk=False).ratio() if want else 1.0
+    span = heard[-1].end - heard[0].start if len(heard) > 1 else 0
+    return understood, (len(heard) / span * 60 if span else 0), ''.join(h.word for h in heard).strip()
+
+
+def speak(tts, text, dest, *, ref=None, exaggeration=EXAGGERATION, pace=PACE, tempo=TEMPO, pause=PAUSE, pad=0.3, seed=7, split=True, takes=1):
+    """One passage, a sentence at a time (steadier for long passages; `split=False` for a short line,
+    which sounds more natural said in one go), with a pause between sentences. With `takes` > 1,
+    each sentence is said up to that many times and the take a speech recogniser understands best
+    is kept (an AI voice now and then slurs or drops a word)."""
     import torch
 
     torch.manual_seed(seed)
     parts = []
-    for line in sentences(' '.join(SAY.get(w, w) for w in text.split(' '))):
-        wav = tts.generate(line, audio_prompt_path=ref, exaggeration=exaggeration, cfg_weight=pace).squeeze(0).numpy().astype(np.float32)
-        parts += [wav, np.zeros(int(tts.sr * pause), dtype=np.float32)]
+    spoken = ' '.join(SAY.get(w, w) for w in text.split(' '))
+    pairs = list(zip(sentences(text), sentences(spoken))) if split else [(text, spoken)]
+    for n, (written, said) in enumerate(pairs):
+        best = None
+        for take in range(takes):
+            if take:
+                torch.manual_seed(seed + 1000 * take + n)
+            wav = tts.generate(said, audio_prompt_path=ref, exaggeration=exaggeration, cfg_weight=pace).squeeze(0).numpy().astype(np.float32)
+            if takes == 1:
+                best = (1, wav)
+                break
+            understood, _, heard = hear(wav, tts.sr, written)
+            if take or understood < 1:
+                print(f'   take {take + 1}: {understood:.0%} understood: {heard}', flush=True)
+            if best is None or understood > best[0]:
+                best = (understood, wav)
+            if understood >= 0.999:
+                break
+        parts += [best[1], np.zeros(int(tts.sr * pause), dtype=np.float32)]
     room = np.zeros(int(tts.sr * pad), dtype=np.float32)
     sf.write(dest, np.concatenate([room, *parts[:-1], room]), tts.sr)
     stretch(dest, tempo)
@@ -103,7 +154,7 @@ def chatterbox(texts):
     """Chatterbox (Resemble AI, MIT licence): expressive narration, in its own voice or a copy of REF."""
     tts = load_chatterbox()
     for chapter, text in texts.items():
-        seconds = speak(tts, text, os.path.join(OUT, f'{chapter}.wav'), ref=REF)
+        seconds = speak(tts, text, os.path.join(OUT, f'{chapter}.wav'), ref=REF, takes=TAKES)
         print(f'{chapter}: {seconds:.1f}s', flush=True)
 
 
