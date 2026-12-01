@@ -115,17 +115,35 @@ export function WhereTile({ data, scope }: { data: VelocityResponse; scope: stri
   );
 }
 
-/** Green when mostly on time, amber in between, red when mostly late; grey when there's too little to judge. */
+/** Always a definite colour, by the percentage shown: 0–20 red, 21–50 amber, 51–80 blue, 81–100 green. */
+const ON_TIME_BANDS = [
+  { upTo: 20, label: '0–20%', color: 'var(--chart-not-started)' },
+  { upTo: 50, label: '21–50%', color: 'var(--chart-in-motion)' },
+  { upTo: 80, label: '51–80%', color: 'var(--chart-audited)' },
+  { upTo: 100, label: '81–100%', color: 'var(--chart-executed)' },
+];
 function onTimeColour(r: VelocityRow) {
-  if (r.onTimeOf < 3) return 'var(--color-line-2)';
-  const v = r.onTimeRate ?? 0;
-  return v >= 0.8 ? 'var(--chart-executed)' : v >= 0.5 ? 'var(--chart-in-motion)' : 'var(--chart-not-started)';
+  const percent = Math.round((r.onTimeRate ?? 0) * 100);
+  return ON_TIME_BANDS.find((b) => percent <= b.upTo)!.color;
 }
 
 export function OnTimeTile({ data }: { data: VelocityResponse }) {
   const timed = data.rows.filter((r) => r.onTimeOf > 0).sort((a, b) => (b.onTimeRate ?? 0) - (a.onTimeRate ?? 0) || b.onTimeOf - a.onTimeOf);
   return (
-    <Tile title="On time" aside={<span className="text-xs text-faint">grey: too few tasks to judge</span>} testId="section-on-time">
+    <Tile
+      title="On time"
+      aside={
+        <span className="flex flex-wrap justify-end gap-x-2.5 gap-y-1" data-testid="on-time-legend">
+          {ON_TIME_BANDS.map((b) => (
+            <span key={b.label} className="inline-flex items-center gap-1 text-[0.6875rem] text-mute">
+              <span className="size-2 rounded-[2px]" style={{ background: b.color }} />
+              {b.label}
+            </span>
+          ))}
+        </span>
+      }
+      testId="section-on-time"
+    >
       {timed.length === 0 ? (
         <p className="text-sm text-mute">No deadlines have come yet.</p>
       ) : (
@@ -134,7 +152,12 @@ export function OnTimeTile({ data }: { data: VelocityResponse }) {
             <li key={r.userId} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_auto] items-center gap-3 sm:grid-cols-[minmax(0,150px)_1fr_auto]" data-testid="on-time-row">
               <Person row={r} />
               <span className="h-2 overflow-hidden rounded-full bg-milk-2" role="img" aria-label={`${r.fullName}: ${pct(r.onTimeRate)} on time, ${r.onTime} of ${r.onTimeOf}`}>
-                <span className="block h-full rounded-full transition-[width] duration-700" style={{ width: `${Math.max(3, (r.onTimeRate ?? 0) * 100)}%`, background: onTimeColour(r) }} />
+                <span
+                  className="block h-full rounded-full transition-[width] duration-700"
+                  style={{ width: `${Math.max(3, (r.onTimeRate ?? 0) * 100)}%`, background: onTimeColour(r) }}
+                  data-testid="on-time-bar"
+                  data-band={ON_TIME_BANDS.find((b) => Math.round((r.onTimeRate ?? 0) * 100) <= b.upTo)!.label}
+                />
               </span>
               <span className="w-[88px] text-right text-sm tabular-nums">
                 <span className="font-medium">{pct(r.onTimeRate)}</span> <span className="text-[0.6875rem] text-faint">({r.onTime} of {r.onTimeOf})</span>

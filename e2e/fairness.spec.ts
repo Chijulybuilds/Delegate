@@ -71,6 +71,12 @@ test.describe('Fair Insights', () => {
     await expect(page.getByTestId('donut')).toContainText('Done (executed and audited)');
     await expect(page.getByTestId('donut')).toContainText('Not started');
     await expect(page.getByTestId('on-time-row').first()).toContainText(/\d+%.*of \d+/);
+    // Every bar has a definite colour from its percentage: 0–20 red, 21–50 amber, 51–80 blue, 81–100 green.
+    for (const row of await page.getByTestId('on-time-row').all()) {
+      const percent = Number((await row.textContent())!.match(/(\d+)%/)![1]);
+      const band = percent <= 20 ? '0–20%' : percent <= 50 ? '21–50%' : percent <= 80 ? '51–80%' : '81–100%';
+      await expect(row.getByTestId('on-time-bar')).toHaveAttribute('data-band', band);
+    }
     const leaders = page.getByTestId('leaders-table');
     await expect(leaders.locator('thead')).toContainText('Approved first time');
     await expect(leaders.getByTestId('row-finished').first()).toContainText(/\d+ of \d+/);
