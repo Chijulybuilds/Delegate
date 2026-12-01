@@ -1,4 +1,4 @@
-import { canSeeTask, isSettledByRecall, SIZE_META, sizeOf, TASK_SIZES, type LedgerEvent, type TaskSize, type Member, type MemberRole, type StandupBrief, type Task, type VelocityResponse, type VelocityRow } from '@delegate/shared';
+import { isSettledByRecall, SIZE_META, sizeOf, TASK_SIZES, type LedgerEvent, type TaskSize, type Member, type MemberRole, type StandupBrief, type Task, type VelocityResponse, type VelocityRow } from '@delegate/shared';
 import type { Store } from '../store/types.js';
 import { badRequest } from '../lib/errors.js';
 import type { TaskSizer } from './ai.js';
@@ -101,15 +101,16 @@ export function judgeDelivery(task: Task, events: LedgerEvent[]): Delivery {
 export class MetricsService {
   constructor(private store: Store) {}
 
-  /** Everyone but the owner gets numbers for the tasks they can see (their own and those they handed out). */
+  /**
+   * The owner sees the whole team. Everyone else sees only themselves: the tasks given to them,
+   * so their Insights track their own performance and never compare them with teammates.
+   */
   private async scoped(orgId: string, viewer?: Viewer) {
     const [everything, everyone] = await Promise.all([this.store.listTasks({ orgId }), this.store.listMembers(orgId)]);
     // Recalled originals carry on as their copies: count each piece of work once.
     const all = everything.filter((t) => !isSettledByRecall(t));
     if (!viewer || viewer.role === 'owner') return { tasks: all, members: everyone };
-    const tasks = all.filter((t) => canSeeTask(viewer, t));
-    const people = new Set([viewer.userId, ...tasks.map((t) => t.assigneeId)]);
-    return { tasks, members: everyone.filter((m) => people.has(m.userId)) };
+    return { tasks: all.filter((t) => t.assigneeId === viewer.userId), members: everyone.filter((m) => m.userId === viewer.userId) };
   }
 
   /** Ledger events back to `sinceIso`, newest first, a page at a time. */
@@ -254,6 +255,7 @@ export class MetricsService {
     const teamOpen = tasks.filter(unfinishedNow);
 
     return {
+      scope: viewer && viewer.role !== 'owner' ? 'me' : 'team',
       windowDays,
       day: picked?.date ?? null,
       size: opts.size ?? null,

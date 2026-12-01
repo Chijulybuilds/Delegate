@@ -77,8 +77,10 @@ describe('who sees which tasks', () => {
     expect(adaFeed.some((e) => e.taskId === secret.id)).toBe(true);
 
     await request(app).get('/api/standup').set(auth(maya)).expect(403);
-    // Insights compare teammates: only the owner sees them.
-    await request(app).get('/api/metrics/velocity').set(auth(maya)).expect(403);
+    // Insights: a team member sees only their own numbers, never the secret task or anyone else.
+    const mine = (await request(app).get('/api/metrics/velocity').set(auth(maya)).expect(200)).body as { scope: string; rows: Array<{ userId: string }> };
+    expect(mine.scope).toBe('me');
+    expect(mine.rows.map((r) => r.userId)).toEqual(['demo-maya']);
   });
 });
 

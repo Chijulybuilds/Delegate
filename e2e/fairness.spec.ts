@@ -57,12 +57,20 @@ test.describe('Fair Insights', () => {
     await expect(page.getByTestId('leaderboard-scope')).toContainText('last 14 days');
   });
 
-  test('only the owner sees Insights', async ({ page }) => {
-    for (const persona of ['demo-kemi', 'demo-tunde']) {
-      await loginAs(page, persona);
-      await expect(page.getByRole('link', { name: 'Insights' })).toHaveCount(0);
-      await page.goto('/app/insights?tab=velocity');
-      await expect(page).toHaveURL(/\/app$/);
-    }
+  test('team members see "My insights": only their own work, never the team', async ({ page }) => {
+    await loginAs(page, 'demo-tunde');
+    await page.getByRole('link', { name: 'Insights' }).click();
+    await expect(page.getByRole('heading', { name: 'My insights' })).toBeVisible();
+    await expect(page.getByTestId('my-tiles')).toContainText('Tasks finished');
+    await expect(page.getByTestId('my-work')).toContainText('What you finished');
+    await expect(page.getByTestId('leaderboard-row')).toHaveCount(0); // no leaderboard
+    await expect(page.getByText('Sara Idowu')).toHaveCount(0); // no teammates
+    await expect(page.getByText('Standup', { exact: true })).toHaveCount(0); // the team standup is the owner's
+    // Yesterday: how did I do?
+    await page.getByTestId('insights-day').click();
+    await page.getByTestId('insights-day-yesterday').click();
+    await expect(page.getByTestId('kpi-completed')).toContainText('Yesterday');
+    await page.getByTestId('how-scored').click();
+    await expect(page.getByTestId('how-scored-text')).toContainText('Only you and your workspace owner');
   });
 });

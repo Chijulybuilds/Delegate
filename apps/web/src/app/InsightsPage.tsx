@@ -1,17 +1,26 @@
-import { Navigate, useSearchParams } from 'react-router';
+import { useSearchParams } from 'react-router';
 import { Segmented } from '../components/ui';
 import { PageHeader } from './AppShell';
 import { useWorkspace } from './data';
 import StandupPage from './StandupPage';
 import VelocityPage from './VelocityPage';
 
-/** Velocity Pulse + Standup-in-a-Box in one place. */
+/**
+ * Insights. The owner sees the whole team (Velocity Pulse + Standup-in-a-Box); everyone else sees
+ * "My insights": only their own work, to track how they're doing.
+ */
 export default function InsightsPage() {
   const [params, setParams] = useSearchParams();
-  const tab = params.get('tab') === 'standup' ? 'standup' : 'velocity';
   const ws = useWorkspace().data;
-  // Insights compare teammates, so they're for the owner only.
-  if (ws && ws.me.role !== 'owner') return <Navigate to="/app" replace />;
+  if (ws && ws.me.role !== 'owner') {
+    return (
+      <div>
+        <PageHeader title="My insights" />
+        <VelocityPage embedded />
+      </div>
+    );
+  }
+  const tab = params.get('tab') === 'standup' ? 'standup' : 'velocity';
   return (
     <div>
       <PageHeader

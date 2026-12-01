@@ -450,6 +450,8 @@ export interface VelocityRow {
 }
 
 export interface VelocityResponse {
+  /** 'team': the owner's view of everyone. 'me': a team member's view of their own work only. */
+  scope: 'team' | 'me';
   windowDays: number;
   /** The one day in view (YYYY-MM-DD, workspace time), or null for the whole window. */
   day: string | null;

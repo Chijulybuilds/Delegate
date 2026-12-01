@@ -156,12 +156,24 @@ describe('the leaderboard', () => {
     await get({ day: '2001-01-01' }, undefined, 400);
   });
 
-  it('only the owner sees Insights', async () => {
+  it('the owner sees the whole team; everyone else sees only their own numbers', async () => {
     const { get, login, app } = await setup();
-    const kemi = await login('demo-kemi'); // a manager
+    const team = await get();
+    expect(team.scope).toBe('team');
+    expect(team.rows.length).toBeGreaterThan(3);
+    for (const persona of ['demo-kemi', 'demo-tunde']) {
+      // a manager, and a team member
+      const mine = await get({}, await login(persona));
+      expect(mine.scope).toBe('me');
+      expect(mine.rows.map((r) => r.userId)).toEqual([persona]);
+      const theirs = team.rows.find((r) => r.userId === persona)!;
+      expect(mine.rows[0]).toMatchObject({ completed: theirs.completed, assigned: theirs.assigned, points: theirs.points, onTimeRate: theirs.onTimeRate });
+      // The tiles are about them too, not the team.
+      expect(mine.team.completed).toBe(theirs.completed);
+      expect(mine.team.assigned).toBe(theirs.assigned);
+    }
     const tunde = await login('demo-tunde');
-    await get({}, kemi, 403);
-    await get({}, tunde, 403);
+    const kemi = await login('demo-kemi');
     await request(app).get('/api/standup').set({ Authorization: `Bearer ${tunde}` }).expect(403);
     await request(app).post('/api/metrics/size-tasks').set({ Authorization: `Bearer ${kemi}` }).expect(403);
   });

@@ -58,9 +58,9 @@ export function workspaceRoutes(deps: {
   feedback: FeedbackService;
 }) {
   const { store, workspace, metrics, billing, sizer, feedback } = deps;
-  /** Insights compare teammates, so only the owner sees them. */
+  /** The team-wide views (standup, sizing every task) are the owner's. */
   const ownerOnly = (req: Request) => {
-    if (req.member!.role !== 'owner') throw forbidden('Insights are for the workspace owner');
+    if (req.member!.role !== 'owner') throw forbidden('Only the workspace owner can see the whole team');
   };
   const r = Router();
 
@@ -283,8 +283,8 @@ export function workspaceRoutes(deps: {
     res.json({ events: await workspace.feed(ctxOf(req), q) });
   });
 
+  /** Insights: the owner sees the whole team; everyone else sees only their own work. */
   r.get('/metrics/velocity', async (req, res) => {
-    ownerOnly(req);
     const q = z
       .object({
         days: z.coerce.number().int().refine((d) => [7, 14, 30].includes(d), 'days must be 7, 14 or 30').default(14),
