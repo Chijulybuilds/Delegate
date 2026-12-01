@@ -131,6 +131,19 @@ describe('the leaderboard', () => {
     expect(v.attention.overdue.map((t) => t.id)).toEqual(['late-one']);
   });
 
+  it('compares with the period just before, of the same length', async () => {
+    const { get } = await setup((store, add) => {
+      add('demo-maya', 'm', 2, 0); // this week
+      add('demo-maya', 'm', 2, 1); // this week
+      const orgId = [...store.orgs.values()][0]!.id;
+      const old = new Date(Date.now() - 10 * 24 * H).toISOString(); // last week
+      store.tasks.set('old-1', { ...task({ size: 'm', doneAfter: 0 }), id: 'old-1', orgId, seq: 3000, assigneeId: 'demo-sara', status: 'approved', createdAt: old, startedAt: old, submittedAt: new Date(Date.parse(old) + 2 * H).toISOString(), updatedAt: old });
+    });
+    const v = await get({ days: '7' });
+    expect(v.team.completed).toBe(2);
+    expect(v.previous).toMatchObject({ completed: 1, assigned: 1, onTimeRate: 1 });
+  });
+
   it('a size filter compares people on that kind of work only; unsized tasks are estimated from their words', async () => {
     const { get } = await setup((_store, add) => {
       add('demo-maya', null, 1, 0, 'Call the pastor about Sunday');

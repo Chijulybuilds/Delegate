@@ -520,6 +520,8 @@ export interface VelocityResponse {
     stages: WorkStages;
   };
   rows: VelocityRow[];
+  /** The period just before this one, as long as it, to compare with. */
+  previous: { completed: number; assigned: number; onTimeRate: number | null };
   /** Right now, whatever the period: overdue, blocked, and waiting for the audit (oldest first). */
   attention: { overdue: AttentionTask[]; blocked: AttentionTask[]; toAudit: AttentionTask[] };
   /** Finished per day (workspace time), oldest first, with the points earned. */

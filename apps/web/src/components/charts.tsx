@@ -284,3 +284,82 @@ export function SplitBar({ parts, unit = 'tasks', label }: { parts: BarPart[]; u
     </div>
   );
 }
+
+/**
+ * A ring (donut) for one whole split into a few parts: the total in the middle, a legend beside it
+ * with every part's name and count. Hovering a part (or its legend row) shows its share in the middle.
+ */
+export function Donut({ title, parts, unit = 'tasks', empty = 'Nothing yet.' }: { title: string; parts: BarPart[]; unit?: string; empty?: string }) {
+  const [hover, setHover] = useState<string | null>(null);
+  const total = parts.reduce((s, p) => s + p.value, 0);
+  if (!total) return <p className="text-sm text-faint">{empty}</p>;
+  const r = 46;
+  const c = 2 * Math.PI * r;
+  const gap = parts.filter((p) => p.value > 0).length > 1 ? 1.6 : 0; // a hairline of surface between parts
+  let offset = 0;
+  const arcs = parts
+    .filter((p) => p.value > 0)
+    .map((p) => {
+      const len = (p.value / total) * c;
+      const arc = { ...p, dash: Math.max(0.5, len - gap), offset };
+      offset += len;
+      return arc;
+    });
+  const shown = hover ? parts.find((p) => p.key === hover) : null;
+  return (
+    <figure className="flex flex-col items-center gap-5 sm:flex-row sm:gap-8" data-testid="donut">
+      <div className="relative size-[168px] shrink-0">
+        <svg viewBox="0 0 120 120" className="size-full -rotate-90" role="img" aria-label={`${title}: ${parts.map((p) => `${p.label} ${p.value}`).join(', ')}`}>
+          <circle cx="60" cy="60" r={r} fill="none" stroke="var(--color-milk-2)" strokeWidth="16" />
+          {arcs.map((a) => (
+            <motion.circle
+              key={a.key}
+              cx="60"
+              cy="60"
+              r={r}
+              fill="none"
+              stroke={a.color}
+              strokeWidth={hover === a.key ? 19 : 16}
+              strokeDasharray={`${a.dash} ${c - a.dash}`}
+              strokeDashoffset={-a.offset}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: hover === null || hover === a.key ? 1 : 0.35 }}
+              transition={{ duration: 0.4, ease: EASE }}
+              onMouseEnter={() => setHover(a.key)}
+              onMouseLeave={() => setHover(null)}
+              className="cursor-default"
+            />
+          ))}
+        </svg>
+        <div className="pointer-events-none absolute inset-0 grid place-items-center text-center">
+          <div>
+            <p className="text-[2rem] font-medium leading-none tracking-display">{shown ? shown.value : total}</p>
+            <p className="mt-1 max-w-[96px] text-[0.6875rem] leading-tight text-mute">{shown ? `${shown.label} · ${Math.round((shown.value / total) * 100)}%` : unit}</p>
+          </div>
+        </div>
+      </div>
+      <ul className="w-full min-w-0 space-y-2">
+        {parts.map((p) => (
+          <li key={p.key} className={cx('flex items-center gap-2.5 rounded-lg px-1.5 py-0.5 text-sm transition-colors', hover === p.key && 'bg-ink/[0.04]')} onMouseEnter={() => setHover(p.key)} onMouseLeave={() => setHover(null)}>
+            <span className="size-2.5 shrink-0 rounded-[3px]" style={{ background: p.color }} />
+            <span className="min-w-0 flex-1 truncate text-ink-2">{p.label}</span>
+            <span className="font-medium tabular-nums">{p.value}</span>
+          </li>
+        ))}
+      </ul>
+      <table className="sr-only">
+        <caption>{title}</caption>
+        <tbody>
+          {parts.map((p) => (
+            <tr key={p.key}>
+              <th scope="row">{p.label}</th>
+              <td>
+                {p.value} {unit}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </figure>
+  );
+}

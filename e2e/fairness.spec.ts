@@ -49,7 +49,7 @@ test.describe('Fair Insights', () => {
     await expect(page.getByTestId('insights-day')).toContainText(/\d+ \w{3}/);
     await expect(page.getByTestId('kpi-completed')).toContainText('Yesterday');
     await expect(page.getByTestId('leaderboard-scope')).toContainText('Yesterday');
-    await expect(page.getByTestId('points-row').first()).not.toContainText(/No tasks|None finished/); // someone finished work yesterday
+    await expect(page.getByTestId('row-finished').first()).not.toContainText(/^0 of/); // someone finished work yesterday
     await page.getByTestId('insights-day').click();
     const marked = page.getByTestId('insights-day-panel').locator('button[data-day]:has(span)');
     await expect(marked.first()).toBeVisible(); // days with work carry a dot
@@ -62,19 +62,20 @@ test.describe('Fair Insights', () => {
     await expect(page.getByTestId('leaderboard-scope')).toContainText('last 14 days');
   });
 
-  test('the owner’s Insights on one screen: the team, who’s leading, points, on time and tasks per day', async ({ page }) => {
+  test('the owner’s Insights: three numbers, where the tasks are, on time, who’s leading, progress over time', async ({ page }) => {
     await loginAs(page, 'demo-ada');
     await page.getByRole('link', { name: 'Insights' }).click();
-    await expect(page.getByTestId('section-team')).toContainText('How is the team doing?');
-    await expect(page.getByTestId('segmented-bar')).toBeVisible();
-    await expect(page.getByTestId('section-team')).toContainText('Done and checked');
-    await expect(page.getByTestId('podium-card')).toHaveCount(3);
-    await expect(page.getByTestId('points-row')).toHaveCount(6);
-    await expect(page.getByTestId('on-time-row').first()).toBeVisible();
-    await expect(page.getByTestId('per-day')).toBeVisible();
+    await expect(page.getByTestId('kpi-completed')).toContainText(/\d+ ?of \d+/);
+    await expect(page.getByTestId('kpi-on-time')).toContainText('%');
+    await expect(page.getByTestId('kpi-overdue')).toContainText('Overdue now');
+    await expect(page.getByTestId('donut')).toContainText('Done (executed and audited)');
+    await expect(page.getByTestId('donut')).toContainText('Not started');
+    await expect(page.getByTestId('on-time-row').first()).toContainText(/\d+%.*of \d+/);
+    const leaders = page.getByTestId('leaders-table');
+    await expect(leaders.locator('thead')).toContainText('Approved first time');
+    await expect(leaders.getByTestId('row-finished').first()).toContainText(/\d+ of \d+/);
+    await expect(page.getByTestId('per-day')).toContainText('Progress over time');
     await expect(page.getByTestId('velocity-table')).toHaveCount(0); // the full table waits behind "All numbers"
-    await expect(page.getByRole('tab', { name: 'Overview' })).toHaveCount(0); // no tabs
-    // The morning brief opens on top too.
     await page.getByTestId('morning-brief').click();
     await expect(page.getByTestId('standup-brief')).toContainText('Blockers');
   });
@@ -84,7 +85,7 @@ test.describe('Fair Insights', () => {
     await page.getByRole('link', { name: 'Insights' }).click();
     await expect(page.getByRole('heading', { name: 'My insights' })).toBeVisible();
     await expect(page.getByTestId('my-tiles')).toContainText('Tasks finished');
-    await expect(page.getByTestId('my-work')).toContainText('What you finished');
+    await expect(page.getByTestId('my-tiles')).toContainText('Approved first time'); // a plain list
     await expect(page.getByTestId('leaderboard-row')).toHaveCount(0); // no leaderboard
     await expect(page.getByText('Sara Idowu')).toHaveCount(0); // no teammates
     await expect(page.getByText('Standup', { exact: true })).toHaveCount(0); // the team standup is the owner's

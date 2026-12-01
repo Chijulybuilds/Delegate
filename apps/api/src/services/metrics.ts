@@ -177,16 +177,21 @@ export class MetricsService {
      * or still overdue from earlier (back to the start of the plan's history). Work blocked on
      * someone else right now doesn't count against them.
      */
-    const inPeriod = (t: Task) => {
-      if (!ofSize(t) || time(t.createdAt) >= range.end) return false;
-      if (finishedIn(t, range.start, range.end)) return true;
+    const inPeriodOf = (t: Task, r: { start: number; end: number }, horizon: number) => {
+      if (!ofSize(t) || time(t.createdAt) >= r.end) return false;
+      if (finishedIn(t, r.start, r.end)) return true;
       const done = finishedAt(t);
-      if (done < range.start) return false; // finished before this period
-      const inRange = (at: number) => at >= range.start && at < range.end;
+      if (done < r.start) return false; // finished before this period
+      const inRange = (at: number) => at >= r.start && at < r.end;
       const due = t.dueAt ? time(t.dueAt) : NaN;
-      return inRange(time(t.createdAt)) || inRange(due) || (due < range.start && due >= allDays[0]!.start);
+      return inRange(time(t.createdAt)) || inRange(due) || (due < r.start && due >= horizon);
     };
+    const inPeriod = (t: Task) => inPeriodOf(t, range, allDays[0]!.start);
     const hadIn = (t: Task) => inPeriod(t) && t.status !== 'blocked';
+    // The period just before, as long as this one, to compare with ("▲ 3 more than the 14 days before").
+    const span = range.end - range.start;
+    const before = { start: range.start - span, end: range.start };
+    const shippedBefore = executedIn(before.start, before.end);
     /** Where this period's tasks are now, by the board's lanes (and blocked, off the board). */
     const stagesOf = (list: Task[]): WorkStages => ({
       notStarted: list.filter((t) => t.status === 'open').length,
@@ -197,15 +202,16 @@ export class MetricsService {
     });
 
     // The ledger behind the fair clock.
-    const ids = new Set(shipped.map((t) => t.id));
-    const earliest = Math.min(range.start, ...shipped.map((t) => Date.parse(t.createdAt)));
+    const ids = new Set([...shipped, ...shippedBefore].map((t) => t.id));
+    const earliest = Math.min(before.start, ...[...shipped, ...shippedBefore].map((t) => Date.parse(t.createdAt)));
     const byTask = new Map<string, LedgerEvent[]>();
-    const events = shipped.length ? await this.eventsSince(orgId, new Date(earliest).toISOString()) : [];
+    const events = ids.size ? await this.eventsSince(orgId, new Date(earliest).toISOString()) : [];
     for (const e of events) {
       if (!e.taskId || !ids.has(e.taskId)) continue;
       byTask.set(e.taskId, [...(byTask.get(e.taskId) ?? []), e]);
     }
     const judged = new Map(shipped.map((t) => [t.id, judgeDelivery(t, byTask.get(t.id) ?? [])]));
+    const judgedBefore = new Map(shippedBefore.map((t) => [t.id, judgeDelivery(t, byTask.get(t.id) ?? [])]));
     const deliveries = [...judged.values()];
     const rate = (ds: Delivery[], pick: (d: Delivery) => boolean | null) => {
       const counted = ds.filter((d) => pick(d) !== null);
@@ -214,16 +220,16 @@ export class MetricsService {
     const round1 = (x: number) => Math.round(x * 10) / 10;
     const pointsOf = (ds: Delivery[]) => round1(ds.reduce((a, d) => a + d.points, 0));
     /** On time, for the tasks someone had: finished by the deadline, or (unfinished) not past it yet. */
-    const timeliness = (had: Task[]) => {
+    const timeliness = (had: Task[], judgedIn = judged, upTo = until) => {
       let onTime = 0;
       let lateDone = 0;
       let lateOpen = 0;
       for (const t of had) {
-        const d = judged.get(t.id);
+        const d = judgedIn.get(t.id);
         if (d) {
           if (d.onTime) onTime++;
           else lateDone++;
-        } else if (dueOf(t) < until) lateOpen++; // not finished, and past its deadline: late
+        } else if (dueOf(t) < upTo) lateOpen++; // not finished, and past its deadline: late
       }
       const of = onTime + lateDone + lateOpen;
       return { onTime, lateDone, lateOpen, onTimeOf: of, onTimeRate: of ? onTime / of : null };
@@ -274,8 +280,12 @@ export class MetricsService {
       toAudit: tasks.filter((t) => t.status === 'done').sort((a, b) => (a.submittedAt ?? '').localeCompare(b.submittedAt ?? '')).map(lite),
     };
 
+    const hadBefore = tasks.filter((t) => inPeriodOf(t, before, allDays[0]!.start - span) && t.status !== 'blocked');
+    const previous = { completed: shippedBefore.length, assigned: hadBefore.length, onTimeRate: timeliness(hadBefore, judgedBefore, before.end).onTimeRate };
+
     return {
       scope: viewer && viewer.role !== 'owner' ? 'me' : 'team',
+      previous,
       windowDays,
       day: picked?.date ?? null,
       size: opts.size ?? null,

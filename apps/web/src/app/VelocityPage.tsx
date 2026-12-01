@@ -10,7 +10,7 @@ import { Avatar, Button, cx, EASE, Modal, Segmented, Select, Spinner } from '../
 import { useAuth } from '../lib/auth';
 import { pct } from '../lib/format';
 import { useSizeTasks, useVelocity, useWorkspace } from './data';
-import { LeadersTile, MyScoreTile, MySizesTile, MyTasksTile, OnTimeTile, PointsTile, TeamTile, Tile } from './InsightsTeam';
+import { LeadersTile, MyList, OnTimeTile, Tile, TopNumbers, WhereTile } from './InsightsTeam';
 import { sizeOptions } from './options';
 import StandupPage from './StandupPage';
 
@@ -74,13 +74,14 @@ export default function VelocityPage({ openBrief = false }: { openBrief?: boolea
     return key === today ? `Today · ${label}` : key === dates[dates.length - 2] ? `Yesterday · ${label}` : label;
   };
   const scope = `${day ? dayLabel(day) : `last ${days} days`}${size ? ` · ${SIZE_META[size].label} tasks only` : ''}`;
+  const before = day ? 'the day before' : `the ${days} days before`;
 
-  const perDay = data && (
-    <Tile title={personal ? 'Tasks you finished per day' : 'Tasks finished per day'} className={personal ? 'lg:col-span-2' : undefined} testId="per-day">
+  const progress = data && (
+    <Tile title="Progress over time" aside={<span className="hidden text-xs text-faint sm:inline">Tasks finished each day · click a day to see just that day</span>} testId="per-day">
       <ColumnChart
         title="Tasks finished per day"
         unit="finished"
-        height={personal ? 160 : 190}
+        height={170}
         selected={day && dates.includes(day) ? dates.indexOf(day) : null}
         onSelect={(i) => set({ day: i === null ? null : dates[i]! })}
         data={data.daily.map((d) => {
@@ -127,19 +128,18 @@ export default function VelocityPage({ openBrief = false }: { openBrief?: boolea
       ) : isLoading || !data || !ws ? (
         <Spinner />
       ) : personal ? (
-        <div className={cx('grid gap-4 transition-opacity lg:grid-cols-3', isPlaceholderData && 'opacity-60')}>
-          <MyTasksTile data={data} scope={scope} className="lg:col-span-2" />
-          <MyScoreTile data={data} />
-          {perDay}
-          <MySizesTile row={data.rows[0]} />
+        <div className={cx('transition-opacity', isPlaceholderData && 'opacity-60')}>
+          <MyList data={data} scope={scope} before={before} />
         </div>
       ) : (
-        <div className={cx('grid gap-4 transition-opacity lg:grid-cols-3', isPlaceholderData && 'opacity-60')}>
-          <TeamTile data={data} scope={scope} className="lg:col-span-2" />
+        <div className={cx('space-y-4 transition-opacity', isPlaceholderData && 'opacity-60')}>
+          <TopNumbers data={data} scope={scope} before={before} />
+          <div className="grid gap-4 lg:grid-cols-2">
+            <WhereTile data={data} scope={scope} />
+            <OnTimeTile data={data} />
+          </div>
           <LeadersTile data={data} />
-          <PointsTile data={data} />
-          <OnTimeTile data={data} />
-          {perDay}
+          {progress}
         </div>
       )}
 
