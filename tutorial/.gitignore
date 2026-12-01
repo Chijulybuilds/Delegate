@@ -11,3 +11,6 @@ voice-ai/*.wav
 __pycache__/
 voice-ai/raw-kokoro/
 music/
+voice/enhanced/
+voice/clean/
+convo/*.wav

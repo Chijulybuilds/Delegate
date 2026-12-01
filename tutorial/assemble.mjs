@@ -54,18 +54,34 @@ const VOICE_CHAIN = [
 ].join(',');
 /** A synthetic voice is already clean: it only needs the same loudness as everything else. */
 const STUDIO_CHAIN = ['aformat=channel_layouts=mono', 'aresample=48000', 'acompressor=threshold=-20dB:ratio=2:attack=10:release=200:makeup=1:knee=4'].join(',');
-const CHAIN = process.env.TUT_VOICE_CLEAN === 'studio' ? STUDIO_CHAIN : VOICE_CHAIN;
+/**
+ * For clips already studio-cleaned by enhance_voice.py (TUT_VOICE=tutorial/voice/clean): no more
+ * noise reduction, just a broadcast finish: a little less boxiness, more presence and air, softer
+ * "s" sounds, and loud and soft words brought closer together.
+ */
+const POLISH_CHAIN = [
+  'aformat=channel_layouts=mono',
+  'aresample=48000',
+  'highpass=f=70:poles=2',
+  'equalizer=f=180:t=q:w=1:g=-1.5',
+  'equalizer=f=3500:t=q:w=1.2:g=2',
+  'treble=g=1.5:f=10000',
+  'deesser=i=0.35',
+  'acompressor=threshold=-21dB:ratio=3:attack=6:release=120:makeup=2:knee=4',
+].join(',');
+const CHAIN = { studio: STUDIO_CHAIN, polish: POLISH_CHAIN }[process.env.TUT_VOICE_CLEAN] ?? VOICE_CHAIN;
 const TARGET_LUFS = -14;
 const cleaned = new Map();
-function cleanVoice(file) {
+function cleanVoice(file, chain = CHAIN) {
   if (cleaned.has(file)) return cleaned.get(file);
-  const measure = spawnSync('ffmpeg', ['-hide_banner', '-nostdin', '-i', file, '-af', `${CHAIN},ebur128=framelog=quiet`, '-f', 'null', '-'], { encoding: 'utf8' });
+  const measure = spawnSync('ffmpeg', ['-hide_banner', '-nostdin', '-i', file, '-af', `${chain},ebur128=framelog=quiet`, '-f', 'null', '-'], { encoding: 'utf8' });
   const loudness = Number((measure.stderr.match(/^\s+I:\s+(-?[\d.]+) LUFS/gm) ?? []).pop()?.match(/-?[\d.]+/)?.[0]);
   if (!Number.isFinite(loudness)) throw new Error(`couldn't measure the loudness of ${file}`);
   // The limiter shaves the loudest peaks, which costs a little loudness: aim slightly above the target.
-  const gain = TARGET_LUFS - loudness + (CHAIN === STUDIO_CHAIN ? 0 : 0.8);
+  const synthetic = chain === STUDIO_CHAIN;
+  const gain = TARGET_LUFS - loudness + (synthetic ? 0 : 0.8);
   const out = path.join(MIXED, `voice-${path.basename(file).replace(AUDIO, '')}.wav`);
-  run(['-i', file, '-af', `${CHAIN},volume=${gain.toFixed(2)}dB,alimiter=limit=${CHAIN === STUDIO_CHAIN ? 0.84 : 0.891}:attack=4:release=60:level=false`, '-ar', '48000', '-ac', '2', out]);
+  run(['-i', file, '-af', `${chain},volume=${gain.toFixed(2)}dB,alimiter=limit=${synthetic ? 0.84 : 0.891}:attack=4:release=60:level=false`, '-ar', '48000', '-ac', '2', out]);
   cleaned.set(file, out);
   return out;
 }
@@ -89,16 +105,20 @@ for (const ch of chapters) {
   // The closing line goes where the recorder put it; otherwise it ends with the chapter, never over the first line.
   const closingAt = closing ? (ch.closingAt ?? Math.max(picture - TAIL - closingLength, voice ? lead + spoken + 0.4 : lead)) : 0;
   if (closing) length = Math.max(length, closingAt + closingLength + TAIL);
+  // Other voices heard in the chapter (the assistant conversation), where the recorder noted them.
+  const sounds = (ch.sounds ?? []).map((s) => ({ file: path.resolve(here, s.file), at: s.at })).filter((s) => fs.existsSync(s.file));
+  for (const s of sounds) length = Math.max(length, s.at + seconds(s.file) + TAIL);
   const out = path.join(MIXED, `${ch.id}.mp4`);
   const hold = Math.max(0, length - picture);
   const v = hold > 0.01 ? `[0:v]tpad=stop_mode=clone:stop_duration=${hold.toFixed(3)}[v]` : '[0:v]null[v]';
-  if (voice || closing) {
+  if (voice || closing || sounds.length) {
     const inputs = [];
     const chains = [];
     const labels = [];
-    for (const [file, at] of [[voice, lead], [closing, closingAt]]) {
+    const clips = [[voice, lead, CHAIN], [closing, closingAt, CHAIN], ...sounds.map((s) => [s.file, s.at, STUDIO_CHAIN])];
+    for (const [file, at, chain] of clips) {
       if (!file) continue;
-      inputs.push('-i', cleanVoice(file));
+      inputs.push('-i', cleanVoice(file, chain));
       const n = inputs.length / 2;
       // Each clip is padded to exactly the chapter's length, so mixing always has a clear end.
       chains.push(`[${n}:a]aformat=channel_layouts=stereo,adelay=${Math.round(at * 1000)}:all=1,apad=whole_dur=${length.toFixed(3)}[a${n}]`);

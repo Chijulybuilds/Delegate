@@ -12,6 +12,13 @@ Each chapter becomes tutorial/voice-ai/raw/NN.wav; then line it up and film it l
     TUT_VOICE=tutorial/voice-ai TUT_OUT=tutorial/out-ai TUT_VOICE_CLEAN=studio node tutorial/assemble.mjs
 
 Other voices: TUT_AI_VOICE=af_bella (female), am_michael (male), bm_george (British male), bf_emma …
+
+Chatterbox (TUT_AI_ENGINE=chatterbox) can also speak in a copy of a real voice, from a clean
+10-20 second sample of it (TUT_AI_REF=path/to/sample.wav). That is how the team-member chapters
+(m1, m2) of the narrator's own version are voiced when they haven't been recorded:
+
+    TUT_AI_ENGINE=chatterbox TUT_AI_REF=tutorial/voice/clean/sample.wav TUT_AI_OUT=tutorial/voice/raw \
+      TUT_ONLY=m1,m2 python tutorial/ai_voice.py
 """
 import os
 import subprocess
@@ -25,7 +32,7 @@ from align_voice import script  # noqa: E402  (the same chapter texts the narrat
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODELS = os.path.join(HERE, 'models', 'kokoro')
-OUT = os.path.join(HERE, 'voice-ai', 'raw')
+OUT = os.environ.get('TUT_AI_OUT') or os.path.join(HERE, 'voice-ai', 'raw')
 VOICE = os.environ.get('TUT_AI_VOICE', 'af_heart')
 # Kokoro speaks briskly; a little slower, with real pauses between sentences, suits a tutorial.
 SPEED = float(os.environ.get('TUT_AI_SPEED', '0.82'))
@@ -50,6 +57,8 @@ PACE = float(os.environ.get('TUT_AI_CFG', '0.35'))
 PAUSE = 0.42  # seconds between sentences
 # Chatterbox talks briskly (about 200 words a minute): ease it to about 175, keeping its pitch.
 TEMPO = float(os.environ.get('TUT_AI_TEMPO', '0.88'))
+# A sample of the voice to speak in (Chatterbox only); without one it uses its own voice.
+REF = os.environ.get('TUT_AI_REF') or None
 
 
 def stretch(path, tempo):
@@ -66,27 +75,36 @@ def sentences(text):
     return [s.strip() for s in re.split(r'(?<=[.!?])\s+(?=[A-Z"“])', text) if s.strip()]
 
 
-def chatterbox(texts):
-    """Chatterbox (Resemble AI, MIT licence): expressive narration, one sentence at a time."""
+def load_chatterbox():
     import torch
     from chatterbox.tts import ChatterboxTTS
 
     torch.set_num_threads(os.cpu_count() or 4)
     os.environ.setdefault('HF_HUB_DISABLE_XET', '1')
-    tts = ChatterboxTTS.from_pretrained(device='cpu')
+    return ChatterboxTTS.from_pretrained(device='cpu')
+
+
+def speak(tts, text, dest, *, ref=None, exaggeration=EXAGGERATION, pace=PACE, tempo=TEMPO, pause=PAUSE, pad=0.3, seed=7):
+    """One passage, a sentence at a time (steadier than all at once), with a pause between sentences."""
+    import torch
+
+    torch.manual_seed(seed)
+    parts = []
+    for line in sentences(' '.join(SAY.get(w, w) for w in text.split(' '))):
+        wav = tts.generate(line, audio_prompt_path=ref, exaggeration=exaggeration, cfg_weight=pace).squeeze(0).numpy().astype(np.float32)
+        parts += [wav, np.zeros(int(tts.sr * pause), dtype=np.float32)]
+    room = np.zeros(int(tts.sr * pad), dtype=np.float32)
+    sf.write(dest, np.concatenate([room, *parts[:-1], room]), tts.sr)
+    stretch(dest, tempo)
+    return sf.info(dest).duration
+
+
+def chatterbox(texts):
+    """Chatterbox (Resemble AI, MIT licence): expressive narration, in its own voice or a copy of REF."""
+    tts = load_chatterbox()
     for chapter, text in texts.items():
-        torch.manual_seed(7)
-        spoken = ' '.join(SAY.get(w, w) for w in text.split(' '))
-        parts = []
-        for line in sentences(spoken):
-            wav = tts.generate(line, exaggeration=EXAGGERATION, cfg_weight=PACE).squeeze(0).numpy().astype(np.float32)
-            parts += [wav, np.zeros(int(tts.sr * PAUSE), dtype=np.float32)]
-        pad = np.zeros(int(tts.sr * 0.3), dtype=np.float32)
-        audio = np.concatenate([pad, *parts[:-1], pad])
-        dest = os.path.join(OUT, f'{chapter}.wav')
-        sf.write(dest, audio, tts.sr)
-        stretch(dest, TEMPO)
-        print(f'{chapter}: {sf.info(dest).duration:.1f}s', flush=True)
+        seconds = speak(tts, text, os.path.join(OUT, f'{chapter}.wav'), ref=REF)
+        print(f'{chapter}: {seconds:.1f}s', flush=True)
 
 
 def main():

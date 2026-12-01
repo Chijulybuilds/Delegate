@@ -19,6 +19,7 @@ import sys
 import tempfile
 import wave
 
+import numpy as np
 import pocketsphinx
 from pocketsphinx import Decoder
 
@@ -83,6 +84,28 @@ def align(wav16, words):
     return [(s.word.split('(')[0], s.start_frame / 100, s.end_frame / 100) for s in d.seg() if not s.word.startswith(('<', '['))]
 
 
+def sound_edges(wav16, first, last, reach=0.5):
+    """The aligner can place the first word's start (or the last word's end) a little late (early):
+    widen to where the sound around them actually starts and stops, by up to `reach` seconds."""
+    with wave.open(wav16) as w:
+        x = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768
+    hop = 160  # 10 ms
+    db = 20 * np.log10(np.sqrt(np.mean(x[: len(x) // hop * hop].reshape(-1, hop) ** 2, axis=1)) + 1e-9)
+    loud = db > np.percentile(db, 10) + 15
+    i, j = int(first * 100), min(len(db), int(last * 100))
+    a, b = i, j
+    while a > 0 and i - a < reach * 100 and loud[a - 1]:
+        a -= 1
+    while b < len(db) and b - j < reach * 100 and loud[b]:
+        b += 1
+    return a / 100, b / 100
+
+
+def same_audio(a, b):
+    with wave.open(a) as x, wave.open(b) as y:
+        return x.getparams()[:3] == y.getparams()[:3] and x.readframes(x.getnframes()) == y.readframes(y.getnframes())
+
+
 def duration(path):
     return float(subprocess.check_output(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', path]).decode().strip())
 
@@ -102,14 +125,23 @@ def main():
             wav16 = os.path.join(tmp, 'a.wav')
             subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', src, '-ac', '1', '-ar', '16000', '-sample_fmt', 's16', wav16], check=True)
             got = align(wav16, words)
+            if got:
+                sound_start, sound_end = sound_edges(wav16, got[0][1], got[-1][2])
         total = duration(src)
         if not got:
             print(f'{n}: could not line it up with the script (was something different said?); used as it is')
             start, end, got = 0.0, total, []
         else:
-            start = max(0.0, got[0][1] - BEFORE)
-            end = min(total, got[-1][2] + AFTER)
-        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-ss', f'{start:.3f}', '-to', f'{end:.3f}', '-i', src, '-ar', '48000', '-ac', '2', os.path.join(OUT, f'{n}.wav')], check=True)
+            start = max(0.0, sound_start - BEFORE)
+            end = min(total, sound_end + AFTER)
+        # Only replaced when it changed, so the steps after this (enhance_voice.py) redo only that clip.
+        dest = os.path.join(OUT, f'{n}.wav')
+        fresh = os.path.join(OUT, f'.{n}.new.wav')
+        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-ss', f'{start:.3f}', '-to', f'{end:.3f}', '-i', src, '-ar', '48000', '-ac', '2', fresh], check=True)
+        if os.path.exists(dest) and same_audio(fresh, dest):
+            os.remove(fresh)
+        else:
+            os.replace(fresh, dest)
         result[n] = {
             'length': round(end - start, 3),
             'words': [[w, round(a - start, 2), round(b - start, 2)] for w, a, b in got],

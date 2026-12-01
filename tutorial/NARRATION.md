@@ -55,7 +55,7 @@ The "about" times are how long each chapter runs. Words in *italics* are what's 
 > Here's Sara's view. She only sees her own work. The new task has a red badge until she opens it. She clicks Start, and it moves to In motion. When she's done, she submits it, and Delegate always asks for proof: a link, a note, or a file. She adds her link and a note, and the task moves to Executed, waiting for Ada to check it.
 
 ### m1 · A team member's dashboard (about 35 seconds)
-*Optional: replaces chapter 05 when recorded. Sara's own board: what she sees and doesn't, opening her new task, starting it.*
+*Optional: replaces chapter 05 when recorded (or voiced from a sample of your voice; see README). Sara's own board: what she sees and doesn't, opening her new task, starting it.*
 
 > Now let's switch sides, and see Delegate through a team member's eyes. This is Sara's dashboard. Sara is a designer on the team. Notice what's missing: no Audits, and no Insights. Those are just for the owner. And every task on this board is hers. Sara can't see her teammates' tasks, only her own. Here's the new task Ada just gave her, with a red badge. She opens it: the brief, the deadline, and who it's from. She replies right on the task. Then she clicks Start, and the task is in motion.
 
@@ -79,13 +79,13 @@ The "about" times are how long each chapter runs. Words in *italics* are what's 
 > And if you need an earlier task done again, find it in History and recall it. It comes straight back to today's board.
 
 ### 08 · Talk to Delegate (two clips)
-*Settings → Voice assistant, then a spoken conversation shown as captions.*
+*Settings → Voice assistant, then a spoken conversation: Lumi answers out loud, and Ada's requests are heard too (the lines are in `convo/lines.json`).*
 
 **Clip `08`** (about 16 seconds, before the conversation):
 
 > Now my favourite part. In Settings, you give your voice assistant a name. We'll call it Lumi. Tick "Wake by voice", and from then on, while Delegate is open, you just say: Hey Lumi.
 
-*Then the conversation plays with captions. Stay quiet here: people read along.*
+*Then the conversation plays, out loud and with captions. Stay quiet here.*
 
 **Clip `08b`** (about 3 seconds, at the very end):
 

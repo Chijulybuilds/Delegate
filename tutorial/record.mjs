@@ -17,6 +17,8 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const BASE = process.env.TUT_BASE ?? 'http://localhost:4100';
+/** The stand-in voice service (mock-gemini.mjs): it says when each line of the conversation started. */
+const MOCK = process.env.TUT_MOCK ?? 'http://localhost:4199';
 const OUT = process.env.TUT_OUT ?? path.join(here, 'out');
 const ONLY = process.env.TUT_ONLY ? process.env.TUT_ONLY.split(',') : null;
 const FPS = 30;
@@ -124,6 +126,8 @@ function director(page, { voice, closingVoice, rehearse, number }) {
   let t0 = Date.now();
   let closingAt = null;
   const lags = [];
+  /** Other recordings heard in this chapter (the assistant conversation), and when. */
+  const sounds = [];
   const fast = rehearse ? 0.15 : 1;
   const hold = (ms) => sleep(ms * fast);
   const now = () => (Date.now() - t0) / 1000;
@@ -304,6 +308,10 @@ function director(page, { voice, closingVoice, rehearse, number }) {
     nav,
     visible,
     startClock: () => (t0 = Date.now()),
+    /** Seconds into the chapter of a moment given as a clock time (ms). */
+    since: (epochMs) => (epochMs - t0) / 1000,
+    sound: (file, at) => sounds.push({ file, at: Math.round(at * 1000) / 1000 }),
+    sounds,
     get closingAt() {
       return closingAt;
     },
@@ -802,6 +810,12 @@ const SCENES = [
       // The conversation plays out by itself (captions on screen), then it says goodbye.
       await d.moveTo(1040, 420, 900);
       await d.page.locator('[data-testid="voice-orb"][aria-label="Talk to Lumi"]').waitFor({ timeout: 70_000 });
+      // The conversation's recordings go in exactly where each line started.
+      const lines = await fetch(`${MOCK}/timeline`).then((r) => r.json()).catch(() => []);
+      for (const line of lines) {
+        const file = path.join('convo', `${line.id}.wav`);
+        if (fs.existsSync(path.join(here, file))) d.sound(file, d.since(line.at));
+      }
       await d.hold(300);
       d.startClosing();
       await d.cueClosing('tunde', { early: 0.3 });
@@ -992,6 +1006,7 @@ async function film(browser, scene, { rehearse = false } = {}) {
     seconds: Math.round(seconds * 100) / 100,
     voiceAt: voice ? LEAD : null,
     closingAt: d.closingAt === null ? null : Math.round(d.closingAt * 100) / 100,
+    sounds: d.sounds.length ? d.sounds : undefined,
     late: d.lags,
   };
 }
