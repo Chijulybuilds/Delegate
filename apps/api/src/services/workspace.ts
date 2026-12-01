@@ -516,6 +516,21 @@ export class WorkspaceService {
     return updated;
   }
 
+  /**
+   * Delete: the owner removes a task for good, whatever its state (open, in motion, blocked,
+   * executed or audited), with its proof, chat and history. One "task deleted" entry (with no task
+   * attached) keeps the deletion itself on the record.
+   */
+  async deleteTask(ctx: Ctx, id: string): Promise<{ deleted: { id: string; ref: string; title: string } }> {
+    if (ctx.role !== 'owner') throw forbidden('Only the workspace owner can delete tasks');
+    const task = await this.getTaskForCtx(ctx, id);
+    await this.store.deleteTask(task.id);
+    const members = await this.store.listMembers(ctx.orgId);
+    const name = members.find((m) => m.userId === task.assigneeId)?.fullName ?? 'a former member';
+    await this.log(ctx.orgId, ctx.userId, 'task.deleted', null, { title: task.title, ref: taskRef(task.seq), status: task.status, userId: task.assigneeId, name });
+    return { deleted: { id: task.id, ref: taskRef(task.seq), title: task.title } };
+  }
+
   async updateTask(ctx: Ctx, id: string, patch: Partial<CreateTaskInput>): Promise<Task> {
     // A new assignee goes through Reassign, so it behaves the same from everywhere.
     const { assigneeId, ...rest } = patch;

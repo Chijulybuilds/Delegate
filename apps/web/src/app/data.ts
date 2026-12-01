@@ -314,6 +314,20 @@ export function useReassign() {
   });
 }
 
+/** Delete a task for good (owner only): it disappears from every board, list and count. */
+export function useDeleteTask() {
+  const invalidate = useInvalidateWork();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.del<{ deleted: { id: string; ref: string; title: string } }>(`/tasks/${id}`),
+    onSuccess: (_r, id) => {
+      qc.removeQueries({ queryKey: ['task', id] });
+      void qc.invalidateQueries({ queryKey: ['notifications'] });
+      invalidate();
+    },
+  });
+}
+
 /** Recall several earlier tasks at once (the Recall page). */
 export function useRecallMany() {
   const invalidate = useInvalidateWork();

@@ -1,5 +1,5 @@
 import { availableActions, canReassign, canRecall, isManagerRole, SIZE_META, sizeOf, taskRef, TRANSITIONS, type LedgerEvent, type TaskProof, type TransitionAction } from '@delegate/shared';
-import { ArrowRight, ArrowRightLeft, Download, FileText, HardDrive, Link2, Paperclip, RotateCcw, Send, ShieldCheck, Sparkles, StickyNote, X } from 'lucide-react';
+import { ArrowRight, ArrowRightLeft, Download, FileText, HardDrive, Link2, Paperclip, RotateCcw, Send, ShieldCheck, Sparkles, StickyNote, Trash2, X } from 'lucide-react';
 import { useSearchParams } from 'react-router';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
@@ -10,7 +10,7 @@ import { pickDriveFile } from '../lib/google';
 import { getSupabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { clock, dueLabel, timeAgo, toLocalInput } from '../lib/format';
-import { memberName, useBoard, useComment, useMarkTaskRead, useNotifications, useTaskDetail, useTransition, useUpdateTask, type WorkspaceData } from './data';
+import { memberName, useBoard, useComment, useDeleteTask, useMarkTaskRead, useNotifications, useTaskDetail, useTransition, useUpdateTask, type WorkspaceData } from './data';
 import { ReassignModal } from './ReassignModal';
 import { RecallModal } from './RecallModal';
 import { memberOptions, priorityOptions, sizeOptions } from './options';
@@ -36,6 +36,7 @@ function DrawerBody({ taskId, intent, onClose, ws }: { taskId: string; intent: s
   const dayStart = useBoard().data?.day.start ?? null;
   const [recalling, setRecalling] = useState(false);
   const [reassigning, setReassigning] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [, setParams] = useSearchParams();
   /** Opens another task in this panel (the original of a recall, or its copy). */
   const openOther = (id: string) => {
@@ -111,10 +112,24 @@ function DrawerBody({ taskId, intent, onClose, ws }: { taskId: string; intent: s
             {taskRef(task.seq)}
           </button>
         </div>
-        <button onClick={onClose} className="grid size-9 place-items-center rounded-full hover:bg-ink/5" aria-label="Close">
-          <X className="size-[18px]" />
-        </button>
+        <div className="flex items-center gap-1">
+          {ws.me.role === 'owner' && (
+            <button
+              onClick={() => setDeleting(true)}
+              className="grid size-9 place-items-center rounded-full text-mute transition-colors hover:bg-s-open-soft hover:text-s-open-ink"
+              aria-label="Delete task"
+              title="Delete task"
+              data-testid="drawer-delete"
+            >
+              <Trash2 className="size-[17px]" />
+            </button>
+          )}
+          <button onClick={onClose} className="grid size-9 place-items-center rounded-full hover:bg-ink/5" aria-label="Close">
+            <X className="size-[18px]" />
+          </button>
+        </div>
       </div>
+      <DeleteTaskModal open={deleting} onClose={() => setDeleting(false)} onDeleted={onClose} task={task} />
 
       <div className="flex-1 overflow-y-auto">
         <div className="px-6 pb-6 pt-5">
@@ -610,6 +625,40 @@ function RequestChangesModal({ open, onClose, taskId }: { open: boolean; onClose
   );
 }
 
+/** "Delete this task?": the owner confirms before a task is removed for good. */
+function DeleteTaskModal({ open, onClose, onDeleted, task }: { open: boolean; onClose: () => void; onDeleted: () => void; task: { id: string; seq: number; title: string; status: string } }) {
+  const del = useDeleteTask();
+  const toast = useToast();
+  const confirm = async () => {
+    try {
+      await del.mutateAsync(task.id);
+      toast.success(`Deleted ${taskRef(task.seq)}`);
+      onClose();
+      onDeleted();
+    } catch (err) {
+      toast.error(err);
+    }
+  };
+  const what = task.status === 'approved' ? ' It’s audited, so it also leaves the audit record and Insights.' : task.status === 'done' ? ' It’s executed and waiting for your audit; that goes too.' : '';
+  return (
+    <Modal open={open} onClose={onClose} title="Delete this task?" description={`${taskRef(task.seq)} · ${task.title}`}>
+      <div className="space-y-5" data-testid="delete-dialog">
+        <p className="text-sm leading-relaxed text-ink-2">
+          It’s removed for everyone, with its proof, its chat and its history.{what} This can’t be undone.
+        </p>
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="button" variant="danger" loading={del.isPending} onClick={confirm} data-testid="delete-confirm">
+            <Trash2 className="size-4" /> Delete task
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 const SOURCE_NAMES: Record<string, string> = { github: 'GitHub', slack: 'Slack', teams: 'Teams', whatsapp: 'WhatsApp', playbook: 'Playbook', gdrive: 'Google Drive' };
 
 export function describeEvent(e: LedgerEvent, ws: WorkspaceData, withTitle = false): string {
@@ -625,6 +674,8 @@ export function describeEvent(e: LedgerEvent, ws: WorkspaceData, withTitle = fal
       return `${who} assigned${title} to ${memberName(ws.members, e.meta.assigneeId as string)}${via}`;
     case 'task.recalled':
       return `${who} recalled${title} to a later day as ${e.meta.toRef}`;
+    case 'task.deleted':
+      return `${who} deleted ${e.meta.ref ?? 'a task'}${typeof e.meta.title === 'string' ? ` “${e.meta.title}”` : ''}${typeof e.meta.name === 'string' ? ` (${e.meta.name}’s)` : ''}`;
     case 'task.started':
       return `${who} started${title}${via}`;
     case 'task.blocked':

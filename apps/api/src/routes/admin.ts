@@ -9,6 +9,7 @@ import type { AppConfig } from '../config.js';
 import { HttpError, notFound, unauthorized } from '../lib/errors.js';
 import type { AdminService } from '../services/admin.js';
 import type { AutomationService } from '../services/automation.js';
+import type { FeedbackService } from '../services/feedback.js';
 
 const sha = (s: string) => createHash('sha256').update(s).digest();
 const safeEqual = (a: string, b: string) => timingSafeEqual(sha(a), sha(b));
@@ -19,8 +20,8 @@ async function passwordMatches(config: NonNullable<AppConfig['admin']>, password
   return false;
 }
 
-export function adminRoutes(deps: { config: AppConfig; admin: AdminService }) {
-  const { config, admin } = deps;
+export function adminRoutes(deps: { config: AppConfig; admin: AdminService; feedback: FeedbackService }) {
+  const { config, admin, feedback } = deps;
   const r = Router();
 
   // Brute-force protection: 10 attempts per 15 minutes per IP.
@@ -74,6 +75,11 @@ export function adminRoutes(deps: { config: AppConfig; admin: AdminService }) {
     const body = z.object({ status: z.enum(['active', 'suspended']) }).parse(req.body);
     await admin.setUserStatus(String(req.params.id), body.status);
     res.json({ ok: true });
+  });
+
+  /** Beta feedback from every workspace, newest first. */
+  r.get('/feedback', async (_req, res) => {
+    res.json({ feedback: await feedback.list() });
   });
 
   r.get('/ledger', async (req, res) => {

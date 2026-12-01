@@ -1,12 +1,13 @@
 import { Router, type Request } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
-import { ASSISTANT_VOICES, MEMBER_ROLES, orgForRole, TASK_PRIORITIES, TASK_SIZES, taskRef, type AssistantVoice, type TransitionAction } from '@delegate/shared';
+import { ASSISTANT_VOICES, FEEDBACK_KINDS, MEMBER_ROLES, orgForRole, TASK_PRIORITIES, TASK_SIZES, taskRef, type AssistantVoice, type TransitionAction } from '@delegate/shared';
 import { badRequest, conflict, forbidden } from '../lib/errors.js';
 import type { TaskSizer } from '../services/ai.js';
 import { standupToText, type MetricsService } from '../services/metrics.js';
 import type { AccountService } from '../services/account.js';
 import type { BillingService } from '../services/billing.js';
+import type { FeedbackService } from '../services/feedback.js';
 import type { Ctx, WorkspaceService } from '../services/workspace.js';
 import type { Store } from '../store/types.js';
 
@@ -54,13 +55,30 @@ export function workspaceRoutes(deps: {
   billing: BillingService;
   account: AccountService;
   sizer: TaskSizer;
+  feedback: FeedbackService;
 }) {
-  const { store, workspace, metrics, billing, sizer } = deps;
+  const { store, workspace, metrics, billing, sizer, feedback } = deps;
   /** Insights compare teammates, so only the owner sees them. */
   const ownerOnly = (req: Request) => {
     if (req.member!.role !== 'owner') throw forbidden('Insights are for the workspace owner');
   };
   const r = Router();
+
+  /* ------------------------------ Beta feedback ------------------------------ */
+
+  /** Anyone in the workspace can tell us how to make Delegate better. */
+  r.post('/feedback', async (req, res) => {
+    const body = z
+      .object({
+        kind: z.enum(FEEDBACK_KINDS),
+        rating: z.number().int().min(1).max(5).nullable().optional(),
+        message: z.string().trim().min(3, 'Tell us a little more').max(4000),
+        page: z.string().trim().max(200).nullable().optional(),
+      })
+      .parse(req.body);
+    const saved = await feedback.send(ctxOf(req), body, req.get('user-agent') ?? null);
+    res.status(201).json({ feedback: { id: saved.id, createdAt: saved.createdAt } });
+  });
 
   /* ------------------------------ Workspace ------------------------------ */
 
@@ -137,6 +155,11 @@ export function workspaceRoutes(deps: {
   r.patch('/tasks/:id', async (req, res) => {
     const task = await workspace.updateTask(ctxOf(req), String(req.params.id), createTask.partial().parse(req.body));
     res.json({ task });
+  });
+
+  /** Delete: the owner removes a task for good (any state). */
+  r.delete('/tasks/:id', async (req, res) => {
+    res.json(await workspace.deleteTask(ctxOf(req), String(req.params.id)));
   });
 
   r.post('/tasks/:id/transitions', async (req, res) => {

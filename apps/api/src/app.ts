@@ -27,6 +27,7 @@ import { CommandService } from './services/commands.js';
 import { DriveService } from './services/drive.js';
 import { IntegrationService } from './services/integrations.js';
 import { createMailer, type Mailer } from './services/mail.js';
+import { FeedbackService } from './services/feedback.js';
 import { MetricsService } from './services/metrics.js';
 import { Notifier } from './services/notify.js';
 import { WorkspaceService } from './services/workspace.js';
@@ -72,7 +73,8 @@ export function createServices(deps: AppDeps) {
   const account = new AccountService(store, billing);
   const sizer = deps.sizer ?? createSizer(config);
   const voice = new VoiceService({ config, store, workspace, metrics, http });
-  return { secrets, billing, notifier, drive, workspace, commands, integrations, metrics, automation, admin, mailer, ai, account, sizer, voice };
+  const feedback = new FeedbackService(store, config, mailer);
+  return { secrets, billing, notifier, drive, workspace, commands, integrations, metrics, automation, admin, mailer, ai, account, sizer, voice, feedback };
 }
 
 export function createApp(deps: AppDeps): Express & { services: Services } {
@@ -170,7 +172,7 @@ export function createApp(deps: AppDeps): Express & { services: Services } {
 
   const verifier = new UserTokenVerifier(config);
   app.use('/api', publicRoutes({ config, store, verifier, ai: s.ai, workspace: s.workspace, account: s.account, setupIssue }));
-  app.use('/api/admin', adminRoutes({ config, admin: s.admin }));
+  app.use('/api/admin', adminRoutes({ config, admin: s.admin, feedback: s.feedback }));
   app.use('/api/cron', cronRoutes({ config, automation: s.automation }));
   app.use('/api', oauthRoutes(s.integrations));
 
@@ -178,7 +180,7 @@ export function createApp(deps: AppDeps): Express & { services: Services } {
   const member = Router();
   member.use(requireUser(store, verifier), requireMember(store));
   member.use(saasRoutes({ store, billing: s.billing, integrations: s.integrations, automation: s.automation, workspace: s.workspace, drive: s.drive }));
-  member.use(workspaceRoutes({ store, workspace: s.workspace, metrics: s.metrics, billing: s.billing, account: s.account, sizer: s.sizer }));
+  member.use(workspaceRoutes({ store, workspace: s.workspace, metrics: s.metrics, billing: s.billing, account: s.account, sizer: s.sizer, feedback: s.feedback }));
   member.use(voiceRoutes(s.voice));
   app.use('/api', member);
   app.use('/api', notFoundHandler);

@@ -44,9 +44,8 @@ type Viewer = { userId: string; role: MemberRole };
 
 const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
 const HOUR = 3_600_000;
-/** Late work still counts, a little less; so does work the audit sent back. */
-const LATE_CREDIT = 0.75;
-const SENT_BACK_CREDIT = 0.85;
+/** Late work, or work the audit sent back for changes, earns half its points. */
+const LATE_OR_SENT_BACK = 0.5;
 
 /** One executed task, judged fairly: against its own deadline or size, from when it became theirs, minus time blocked on others. */
 interface Delivery {
@@ -59,8 +58,8 @@ interface Delivery {
   size: TaskSize;
   /** Typical hours of work for its size. */
   effort: number;
-  /** The effort it earns: full when on time and right first time, less when late or sent back. */
-  credit: number;
+  /** What it earns on the leaderboard: its size's points, halved when late or sent back. */
+  points: number;
 }
 
 /** Hours of [a, b] that fall inside [lo, hi]. */
@@ -95,8 +94,8 @@ export function judgeDelivery(task: Task, events: LedgerEvent[]): Delivery {
   const sentBack = evs.some((e) => e.type === 'task.changes_requested');
   const audited = task.status === 'approved' || sentBack;
   const firstTime = audited ? !sentBack : null;
-  const credit = size.effortHours * (onTime ? 1 : LATE_CREDIT) * (firstTime === false ? SENT_BACK_CREDIT : 1);
-  return { task, turnaround, onTime, firstTime, size: sizeOf(task), effort: size.effortHours, credit };
+  const points = size.points * (!onTime || firstTime === false ? LATE_OR_SENT_BACK : 1);
+  return { task, turnaround, onTime, firstTime, size: sizeOf(task), effort: size.effortHours, points };
 }
 
 export class MetricsService {
@@ -130,12 +129,14 @@ export class MetricsService {
   }
 
   /**
-   * Insights for the owner. The leaderboard ranks by impact: the work each person delivered,
-   * weighted by complexity (a day of video editing counts for far more than a quick call), with
-   * a little less credit for work that was late (against its deadline, or a fair time for its size)
-   * or sent back at the audit. The clock starts when a task became theirs and pauses while it's
-   * blocked on someone else. Pick a day (any day the plan keeps) to see just that day's numbers;
-   * pick a size to compare people on that kind of work only.
+   * Insights for the owner. The leaderboard ranks by points: each finished task earns points by
+   * its size (Quick 1, Small 2, Medium 4, Large 8, Huge 16: a day of video editing is worth eight
+   * quick calls), half when it was late (against its deadline, or a fair time for its size) or
+   * sent back at the audit. Next to it, plain numbers: how many of their tasks they finished, how
+   * many were on time (unfinished and overdue counts as late), and how many passed the audit first
+   * time. The clock starts when a task became theirs and pauses while it's blocked on someone
+   * else. Pick a day (any day the plan keeps) to see just that day; pick a size to compare people
+   * on that kind of work only.
    */
   async velocity(orgId: string, windowDays: number, viewer?: Viewer, opts: { day?: string; size?: TaskSize; maxDays?: number } = {}): Promise<VelocityResponse> {
     const org = await this.store.getOrg(orgId);
@@ -156,13 +157,35 @@ export class MetricsService {
     const range = picked ?? { start: buckets[0]!.start, end: tomorrow.getTime() };
 
     const ofSize = (t: Task) => !opts.size || sizeOf(t) === opts.size;
-    const executedIn = (lo: number, hi: number) =>
-      tasks.filter((t) => {
-        const at = t.submittedAt ? Date.parse(t.submittedAt) : NaN;
-        return at >= lo && at < hi && ofSize(t);
-      });
+    const time = (iso: string | null | undefined) => (iso ? Date.parse(iso) : NaN);
+    /** Finished = submitted with proof (green) or approved (blue); sent back for changes isn't. */
+    const finishedAt = (t: Task) => (t.status === 'done' || t.status === 'approved' ? time(t.submittedAt) : NaN);
+    const finishedIn = (t: Task, lo: number, hi: number) => {
+      const at = finishedAt(t);
+      return at >= lo && at < hi;
+    };
+    const executedIn = (lo: number, hi: number) => tasks.filter((t) => ofSize(t) && finishedIn(t, lo, hi));
     const inPlan = executedIn(allDays[0]!.start, tomorrow.getTime());
     const shipped = executedIn(range.start, range.end);
+    const now = Date.now();
+    const until = Math.min(range.end, now);
+    /** When it was due: its deadline, or without one, a fair time for its size after it was given. */
+    const dueOf = (t: Task) => (t.dueAt ? time(t.dueAt) : time(t.createdAt) + SIZE_META[sizeOf(t)].fairHours * HOUR);
+    /**
+     * The tasks someone had to do in this period: given to them in it, due in it, finished in it,
+     * or still overdue from earlier (back to the start of the plan's history). Work blocked on
+     * someone else right now doesn't count against them.
+     */
+    const hadIn = (t: Task) => {
+      if (!ofSize(t) || time(t.createdAt) >= range.end) return false;
+      if (finishedIn(t, range.start, range.end)) return true;
+      const done = finishedAt(t);
+      if (done < range.start) return false; // finished before this period
+      if (t.status === 'blocked') return false;
+      const inRange = (at: number) => at >= range.start && at < range.end;
+      const due = t.dueAt ? time(t.dueAt) : NaN;
+      return inRange(time(t.createdAt)) || inRange(due) || (due < range.start && due >= allDays[0]!.start);
+    };
 
     // The ledger behind the fair clock.
     const ids = new Set(shipped.map((t) => t.id));
@@ -173,48 +196,62 @@ export class MetricsService {
       if (!e.taskId || !ids.has(e.taskId)) continue;
       byTask.set(e.taskId, [...(byTask.get(e.taskId) ?? []), e]);
     }
-    const deliveries = shipped.map((t) => judgeDelivery(t, byTask.get(t.id) ?? []));
+    const judged = new Map(shipped.map((t) => [t.id, judgeDelivery(t, byTask.get(t.id) ?? [])]));
+    const deliveries = [...judged.values()];
     const rate = (ds: Delivery[], pick: (d: Delivery) => boolean | null) => {
-      const judged = ds.filter((d) => pick(d) !== null);
-      return judged.length ? judged.filter((d) => pick(d)).length / judged.length : null;
+      const counted = ds.filter((d) => pick(d) !== null);
+      return counted.length ? counted.filter((d) => pick(d)).length / counted.length : null;
     };
     const round1 = (x: number) => Math.round(x * 10) / 10;
-    const total = (ds: Delivery[], f: (d: Delivery) => number) => round1(ds.reduce((a, d) => a + f(d), 0));
+    const pointsOf = (ds: Delivery[]) => round1(ds.reduce((a, d) => a + d.points, 0));
+    /** On time, for the tasks someone had: finished by the deadline, or (unfinished) not past it yet. */
+    const timeliness = (had: Task[]) => {
+      let onTime = 0;
+      let of = 0;
+      for (const t of had) {
+        const d = judged.get(t.id);
+        if (d) {
+          of++;
+          if (d.onTime) onTime++;
+        } else if (dueOf(t) < until) of++; // not finished, and past its deadline: late
+      }
+      return { onTime, onTimeOf: of, onTimeRate: of ? onTime / of : null };
+    };
+    const unfinishedNow = (t: Task) => t.status === 'open' || t.status === 'in_progress';
 
     const rowFor = (m: Member): VelocityRow => {
       const mine = deliveries.filter((d) => d.task.assigneeId === m.userId);
+      const had = tasks.filter((t) => t.assigneeId === m.userId && hadIn(t));
       const sizeMix = Object.fromEntries(TASK_SIZES.map((z) => [z, mine.filter((d) => d.size === z).length])) as Record<TaskSize, number>;
+      const open = tasks.filter((t) => t.assigneeId === m.userId && unfinishedNow(t));
       return {
         userId: m.userId,
         fullName: m.fullName,
         avatarUrl: m.avatarUrl,
+        assigned: had.length,
         completed: mine.length,
         approved: mine.filter((d) => d.task.status === 'approved').length,
+        points: pointsOf(mine),
         avgHoursToGreen: avg(mine.map((d) => d.turnaround)),
-        onTimeRate: rate(mine, (d) => d.onTime),
+        ...timeliness(had),
         firstTimeRate: rate(mine, (d) => d.firstTime),
-        workHours: total(mine, (d) => d.effort),
-        impact: total(mine, (d) => d.credit),
-        impactScore: null,
         sizeMix,
-        openNow: tasks.filter((t) => t.assigneeId === m.userId && (t.status === 'open' || t.status === 'in_progress')).length,
+        openNow: open.length,
+        overdueNow: open.filter((t) => t.dueAt && time(t.dueAt) < now).length,
         blockedNow: tasks.filter((t) => t.assigneeId === m.userId && t.status === 'blocked').length,
       };
     };
     const rows = members.map(rowFor);
-    const top = Math.max(0, ...rows.map((r) => r.impact));
-    for (const r of rows) r.impactScore = r.completed && top > 0 ? Math.round((100 * r.impact) / top) : null;
-    // Most impact first; people with nothing executed sink to the bottom.
-    rows.sort((a, b) => b.impact - a.impact || (b.onTimeRate ?? -1) - (a.onTimeRate ?? -1) || b.completed - a.completed);
+    // Most points first; then the most reliable; people with nothing finished sink to the bottom.
+    rows.sort((a, b) => b.points - a.points || (b.onTimeRate ?? -1) - (a.onTimeRate ?? -1) || b.completed - a.completed || b.assigned - a.assigned);
 
-    const dayOf = (t: Task) => allDays.find((b) => Date.parse(t.submittedAt!) >= b.start && Date.parse(t.submittedAt!) < b.end)?.date;
+    const dayOf = (t: Task) => allDays.find((b) => finishedIn(t, b.start, b.end))?.date;
     const daily = buckets.map((b) => {
-      const done = inPlan.filter((t) => {
-        const at = Date.parse(t.submittedAt!);
-        return at >= b.start && at < b.end;
-      });
-      return { date: b.date, completed: done.length, workHours: round1(done.reduce((a, t) => a + SIZE_META[sizeOf(t)].effortHours, 0)) };
+      const done = inPlan.filter((t) => finishedIn(t, b.start, b.end));
+      return { date: b.date, completed: done.length, points: round1(done.reduce((a, t) => a + SIZE_META[sizeOf(t)].points, 0)) };
     });
+    const teamHad = tasks.filter(hadIn);
+    const teamOpen = tasks.filter(unfinishedNow);
 
     return {
       windowDays,
@@ -225,13 +262,14 @@ export class MetricsService {
       firstDay: allDays[0]!.date,
       activeDays: [...new Set(inPlan.map(dayOf).filter((d): d is string => !!d))].sort(),
       team: {
+        assigned: teamHad.length,
         completed: shipped.length,
+        points: pointsOf(deliveries),
         avgHoursToGreen: avg(deliveries.map((d) => d.turnaround)),
-        onTimeRate: rate(deliveries, (d) => d.onTime),
+        onTimeRate: timeliness(teamHad).onTimeRate,
         firstTimeRate: rate(deliveries, (d) => d.firstTime),
-        workHours: total(deliveries, (d) => d.effort),
-        impact: total(deliveries, (d) => d.credit),
-        openNow: tasks.filter((t) => t.status === 'open' || t.status === 'in_progress').length,
+        openNow: teamOpen.length,
+        overdueNow: teamOpen.filter((t) => t.dueAt && time(t.dueAt) < now).length,
         blockedNow: tasks.filter((t) => t.status === 'blocked').length,
         awaitingAudit: tasks.filter((t) => t.status === 'done').length,
       },

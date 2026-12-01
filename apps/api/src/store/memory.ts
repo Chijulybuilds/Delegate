@@ -3,6 +3,7 @@ import {
   TASK_STATUSES,
   type AppNotification,
   type Department,
+  type Feedback,
   type IntegrationProvider,
   type LedgerEvent,
   type Member,
@@ -45,6 +46,7 @@ export class MemoryStore implements Store {
   linkCodes: Array<{ code: string; userId: string; orgId: string; expiresAt: string; usedAt: string | null }> = [];
   notifications: AppNotification[] = [];
   playbooks = new Map<string, Playbook>();
+  feedback: Feedback[] = [];
   private eventSeq = 0;
   private taskSeq = new Map<string, number>();
 
@@ -66,6 +68,7 @@ export class MemoryStore implements Store {
     this.linkCodes = [];
     this.notifications = [];
     this.playbooks.clear();
+    this.feedback = [];
     this.eventSeq = 0;
     this.taskSeq.clear();
   }
@@ -259,6 +262,20 @@ export class MemoryStore implements Store {
     if (!t) throw notFound('Task not found');
     Object.assign(t, patch, { updatedAt: now() });
     return clone(t);
+  }
+  async deleteTask(id: string) {
+    const t = this.tasks.get(id);
+    if (!t) return;
+    this.tasks.delete(id);
+    for (const other of this.tasks.values()) {
+      if (other.recalledFromId === id) other.recalledFromId = null;
+      if (other.recalledToId === id) other.recalledToId = null;
+    }
+    for (const [pid, p] of this.proofs) if (p.taskId === id) this.proofs.delete(pid);
+    for (const [cid, c] of this.comments) if (c.taskId === id) this.comments.delete(cid);
+    this.events = this.events.filter((e) => e.taskId !== id);
+    this.notifications = this.notifications.filter((n) => n.taskId !== id);
+    for (const key of [...this.files.keys()]) if (key.startsWith(`${t.orgId}/${id}/`)) this.files.delete(key);
   }
   async countTasksByStatus(orgId?: string) {
     const counts = Object.fromEntries(TASK_STATUSES.map((s) => [s, 0])) as Record<TaskStatus, number>;
@@ -465,6 +482,16 @@ export class MemoryStore implements Store {
   }
   async deletePlaybook(id: string) {
     this.playbooks.delete(id);
+  }
+
+  // Beta feedback ------------------------------------------------------------
+  async insertFeedback(input: Omit<Feedback, 'id' | 'createdAt'>) {
+    const row: Feedback = { ...input, id: uuid(), createdAt: now() };
+    this.feedback.unshift(row);
+    return clone(row);
+  }
+  async listFeedback(limit: number) {
+    return this.feedback.slice(0, limit).map(clone);
   }
 }
 

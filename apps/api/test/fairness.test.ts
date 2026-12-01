@@ -89,17 +89,17 @@ describe('the leaderboard', () => {
     const v = await get();
     expect(v.rows.map((r) => r.userId).slice(0, 3)).toEqual(['demo-sara', 'demo-maya', 'demo-leo']);
     const [sara, maya, leo] = v.rows;
-    expect(sara!.impactScore).toBe(100);
-    expect(sara!.workHours).toBe(30); // 5 × Large (6h)
-    expect(maya!.workHours).toBe(6.3); // 25 × Quick (15 min)
-    expect(leo!.impactScore).toBeLessThan(5);
+    expect(sara!.points).toBe(40); // 5 × Large (8 points)
+    expect(maya!.points).toBe(25); // 25 × Quick (1 point)
+    expect(leo!.points).toBe(2);
+    expect(sara!).toMatchObject({ completed: 5, assigned: 5, onTimeRate: 1 });
     expect(sara!.sizeMix).toMatchObject({ l: 5, xs: 0 });
     expect(maya!.sizeMix).toMatchObject({ xs: 25 });
-    // Nobody with nothing executed sits above someone with work done.
-    expect(v.rows.slice(3).every((r) => r.impactScore === null)).toBe(true);
+    // Nobody with nothing finished sits above someone with work done.
+    expect(v.rows.slice(3).every((r) => r.points === 0)).toBe(true);
   });
 
-  it('late or sent-back work counts, a little less', async () => {
+  it('late or sent-back work earns half its points', async () => {
     const { get } = await setup((_store, add) => {
       add('demo-maya', 'l', 20, 0); // on time
       add('demo-sara', 'l', 60, 0); // a Large task, 60h without a deadline: late
@@ -107,9 +107,24 @@ describe('the leaderboard', () => {
     const v = await get();
     const maya = v.rows.find((r) => r.userId === 'demo-maya')!;
     const sara = v.rows.find((r) => r.userId === 'demo-sara')!;
-    expect(maya.impact).toBe(6);
-    expect(sara.impact).toBe(4.5);
+    expect(maya.points).toBe(8);
+    expect(sara.points).toBe(4);
     expect(sara.onTimeRate).toBe(0);
+  });
+
+  it('unfinished work counts: overdue tasks pull "on time" down, and "finished" says how many of their tasks are done', async () => {
+    const { get } = await setup((store, add) => {
+      add('demo-maya', 'm', 2, 0); // finished on time
+      const orgId = [...store.orgs.values()][0]!.id;
+      const open = (id: string, dueInHours: number) => {
+        const created = new Date(Date.now() - 3 * H).toISOString();
+        store.tasks.set(id, { ...task({ size: 'm', doneAfter: 0 }), id, orgId, seq: 2000 + store.tasks.size, assigneeId: 'demo-maya', status: 'open', submittedAt: null, startedAt: null, dueAt: new Date(Date.now() + dueInHours * H).toISOString(), createdAt: created, updatedAt: created });
+      };
+      open('late-one', -1); // its deadline passed an hour ago
+      open('not-yet', 5); // due later today: not judged yet
+    });
+    const maya = (await get()).rows.find((r) => r.userId === 'demo-maya')!;
+    expect(maya).toMatchObject({ completed: 1, assigned: 3, onTime: 1, onTimeOf: 2, onTimeRate: 0.5, openNow: 2, overdueNow: 1, points: 4 });
   });
 
   it('a size filter compares people on that kind of work only; unsized tasks are estimated from their words', async () => {
@@ -136,7 +151,7 @@ describe('the leaderboard', () => {
     const day = await get({ days: '7', day: busy });
     expect(day.day).toBe(busy);
     expect(day.team.completed).toBeGreaterThan(0);
-    expect(day.rows.filter((r) => r.impactScore !== null).length).toBe(day.rows.filter((r) => r.completed > 0).length);
+    expect(day.rows.filter((r) => r.points > 0).length).toBe(day.rows.filter((r) => r.completed > 0).length);
     expect(day.team.completed).toBeLessThan(v.team.completed + 5);
     await get({ day: '2001-01-01' }, undefined, 400);
   });

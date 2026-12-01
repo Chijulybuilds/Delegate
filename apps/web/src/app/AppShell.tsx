@@ -1,5 +1,5 @@
 import { isManagerRole, type AppNotification } from '@delegate/shared';
-import { Activity, Bell, BarChart3, Hourglass, KanbanSquare, Repeat2, RotateCcw, Settings, ShieldCheck, Users } from 'lucide-react';
+import { Activity, Bell, BarChart3, Hourglass, KanbanSquare, MessageSquareHeart, Repeat2, RotateCcw, Settings, ShieldCheck, Users } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
@@ -21,6 +21,7 @@ const NAV = [
   { to: '/app/playbooks', label: 'Playbooks', icon: Repeat2 },
   { to: '/app/team', label: 'Team', icon: Users },
   { to: '/app/settings', label: 'Settings', icon: Settings },
+  { to: '/app/feedback', label: 'Feedback', icon: MessageSquareHeart },
 ];
 
 /** Test id for a menu item: /app → today, /app/waiting → waiting… */
@@ -53,6 +54,13 @@ export default function AppShell() {
   const location = useLocation();
   useRealtimeHeartbeat(ws.data?.org.id);
   useNotificationSound();
+  // Feedback says which page someone was on before they opened it (helps us find a problem).
+  useEffect(() => {
+    if (location.pathname === '/app/feedback') return;
+    try {
+      sessionStorage.setItem('delegate.lastPage', location.pathname);
+    } catch {}
+  }, [location.pathname]);
 
   if (ws.error) {
     return (

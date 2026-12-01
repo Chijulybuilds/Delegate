@@ -16,18 +16,18 @@ export type TaskPriority = (typeof TASK_PRIORITIES)[number];
 
 /**
  * How big a task is. It keeps Insights fair: a quick call and a day of video editing aren't judged
- * by the same clock. `effortHours` is the work it typically takes (what "work done" adds up);
- * `fairHours` is a reasonable turnaround when no deadline was set; `suggestHours` is the deadline
- * the task form proposes for it.
+ * by the same clock. `points` is what finishing it earns on the leaderboard (each size up is worth
+ * double); `effortHours` is the work it typically takes; `fairHours` is a reasonable turnaround when
+ * no deadline was set; `suggestHours` is the deadline the task form proposes for it.
  */
 export const TASK_SIZES = ['xs', 's', 'm', 'l', 'xl'] as const;
 export type TaskSize = (typeof TASK_SIZES)[number];
-export const SIZE_META: Record<TaskSize, { label: string; hint: string; effortHours: number; fairHours: number; suggestHours: number }> = {
-  xs: { label: 'Quick', hint: 'Minutes: a call, a text, a quick reply', effortHours: 0.25, fairHours: 4, suggestHours: 2 },
-  s: { label: 'Small', hint: 'About an hour', effortHours: 1, fairHours: 8, suggestHours: 4 },
-  m: { label: 'Medium', hint: 'A few hours', effortHours: 3, fairHours: 24, suggestHours: 8 },
-  l: { label: 'Large', hint: 'About a day of work, like editing a 1-hour video', effortHours: 6, fairHours: 48, suggestHours: 30 },
-  xl: { label: 'Huge', hint: 'Several days of work', effortHours: 16, fairHours: 120, suggestHours: 72 },
+export const SIZE_META: Record<TaskSize, { label: string; hint: string; points: number; effortHours: number; fairHours: number; suggestHours: number }> = {
+  xs: { label: 'Quick', hint: 'Minutes: a call, a text, a quick reply', points: 1, effortHours: 0.25, fairHours: 4, suggestHours: 2 },
+  s: { label: 'Small', hint: 'About an hour', points: 2, effortHours: 1, fairHours: 8, suggestHours: 4 },
+  m: { label: 'Medium', hint: 'A few hours', points: 4, effortHours: 3, fairHours: 24, suggestHours: 8 },
+  l: { label: 'Large', hint: 'About a day of work, like editing a 1-hour video', points: 8, effortHours: 6, fairHours: 48, suggestHours: 30 },
+  xl: { label: 'Huge', hint: 'Several days of work', points: 16, effortHours: 16, fairHours: 120, suggestHours: 72 },
 };
 
 /*
@@ -357,6 +357,7 @@ export type EventType =
   | 'task.escalated'
   | 'task.proof_attached'
   | 'task.recalled'
+  | 'task.deleted'
   | 'member.joined'
   | 'member.role_changed'
   | 'member.left'
@@ -416,27 +417,35 @@ export interface TaskDetail {
   events: LedgerEvent[];
 }
 
+/**
+ * One person on the Insights leaderboard, for the period in view. Every number is their own (none
+ * is relative to anyone else), so it reads the same whoever else is on the team.
+ */
 export interface VelocityRow {
   userId: string;
   fullName: string;
   avatarUrl: string | null;
+  /** Tasks they had to do in this period: given to them, due, or still overdue (not counting blocked ones). */
+  assigned: number;
+  /** Of those, how many they finished (submitted with proof) in this period. */
   completed: number;
   approved: number;
+  /** Points earned: each finished task by its size (Quick 1, Small 2, Medium 4, Large 8, Huge 16), half when late or sent back. Ranks the board. */
+  points: number;
   /** Average hours from being given the task to executing it, not counting time blocked on someone else. */
   avgHoursToGreen: number | null;
-  /** Share delivered on time: by the deadline (extended by time blocked on others), or without one, within a fair time for the task's size. */
+  /** Of their tasks whose deadline came in this period (or were finished in it), how many were done by the deadline. Unfinished and overdue counts as late. */
+  onTime: number;
+  onTimeOf: number;
   onTimeRate: number | null;
   /** Share approved at the first audit, without changes requested (of the audited ones). */
   firstTimeRate: number | null;
-  /** The work delivered, in typical hours for the tasks' sizes. */
-  workHours: number;
-  /** Work delivered, weighted by complexity: each task's typical hours, less a little when it was late or sent back. */
-  impact: number;
-  /** 0–100: impact relative to the top person in view. Null with nothing executed. */
-  impactScore: number | null;
-  /** How many tasks of each size they executed. */
+  /** How many tasks of each size they finished. */
   sizeMix: Record<TaskSize, number>;
+  /** Not finished yet, right now: open or in motion. */
   openNow: number;
+  /** Of those, past their deadline. */
+  overdueNow: number;
   blockedNow: number;
 }
 
@@ -447,26 +456,52 @@ export interface VelocityResponse {
   /** Only tasks of this size, or null for every size. */
   size: TaskSize | null;
   timezone: string;
-  /** Executed tasks in view whose size was estimated from their words (nobody set one). */
+  /** Finished tasks in view whose size was estimated from their words (nobody set one). */
   estimated: number;
   /** The earliest day that can be picked (the plan keeps this much history). */
   firstDay: string;
-  /** Days (since `firstDay`) with work executed, for marking the calendar. */
+  /** Days (since `firstDay`) with work finished, for marking the calendar. */
   activeDays: string[];
   team: {
+    assigned: number;
     completed: number;
+    points: number;
     avgHoursToGreen: number | null;
     onTimeRate: number | null;
     firstTimeRate: number | null;
-    workHours: number;
-    impact: number;
     openNow: number;
+    overdueNow: number;
     blockedNow: number;
     awaitingAudit: number;
   };
   rows: VelocityRow[];
-  /** Executed per day (workspace time), oldest first, with the complexity-weighted work. */
-  daily: Array<{ date: string; completed: number; workHours: number }>;
+  /** Finished per day (workspace time), oldest first, with the points earned. */
+  daily: Array<{ date: string; completed: number; points: number }>;
+}
+
+/** Beta feedback someone sent from the app (Feedback in the sidebar). */
+export const FEEDBACK_KINDS = ['idea', 'problem', 'praise', 'other'] as const;
+export type FeedbackKind = (typeof FEEDBACK_KINDS)[number];
+export interface Feedback {
+  id: string;
+  orgId: string | null;
+  userId: string | null;
+  role: string | null;
+  kind: FeedbackKind;
+  /** 1–5: how they'd rate Delegate so far (optional). */
+  rating: number | null;
+  message: string;
+  /** Where in the app they were when they sent it. */
+  page: string | null;
+  userAgent: string | null;
+  createdAt: string;
+}
+
+/** The admin console's view of a piece of feedback: who sent it, and from which workspace. */
+export interface AdminFeedbackRow extends Feedback {
+  fullName: string | null;
+  email: string | null;
+  orgName: string | null;
 }
 
 export interface StandupBrief {

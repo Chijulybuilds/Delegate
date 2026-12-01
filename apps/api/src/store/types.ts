@@ -2,6 +2,7 @@ import type {
   AppNotification,
   ChannelEvent,
   Department,
+  Feedback,
   IntegrationProvider,
   LedgerEvent,
   Member,
@@ -102,6 +103,8 @@ export interface Store {
   /** Throws HttpError 409 `duplicate_occurrence` when `occurrenceKey` was already used. */
   insertTask(input: NewTask): Promise<Task>;
   updateTask(id: string, patch: TaskPatch): Promise<Task>;
+  /** Deletes a task for good, with its proof, chat, notifications and history (links to it from recalls are cleared). */
+  deleteTask(id: string): Promise<void>;
   countTasksByStatus(orgId?: string): Promise<Record<TaskStatus, number>>;
 
   // Platform aggregates (admin console)
@@ -158,6 +161,11 @@ export interface Store {
   listUnreadNotifications(userId: string): Promise<AppNotification[]>;
   /** `'all'` marks the general ones read; `{ taskId }` everything about that task. */
   markNotificationsRead(userId: string, ids: string[] | 'all' | { taskId: string }): Promise<void>;
+
+  // Beta feedback
+  insertFeedback(input: Omit<Feedback, 'id' | 'createdAt'>): Promise<Feedback>;
+  /** Newest first. */
+  listFeedback(limit: number): Promise<Feedback[]>;
 
   // Playbooks
   listPlaybooks(orgId?: string): Promise<Playbook[]>;

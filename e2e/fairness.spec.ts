@@ -23,13 +23,13 @@ test.describe('Fair Insights', () => {
     await expect(page.getByText('Task updated')).toBeVisible();
   });
 
-  test('Insights: complexity-weighted leaderboard, a size filter, and a day you can click into', async ({ page }) => {
+  test('Insights: a points leaderboard in plain numbers, a size filter, and a day you can click into', async ({ page }) => {
     await loginAs(page, 'demo-ada');
     await page.getByRole('link', { name: 'Insights' }).click();
     const rows = page.getByTestId('leaderboard-row');
     await expect(rows).toHaveCount(6);
-    await expect(rows.first().getByTestId('size-mix')).toBeVisible();
-    await expect(rows.last()).toContainText('Nothing executed'); // the owner hands work out
+    await expect(rows.first().getByTestId('row-finished')).toContainText(/\d+ of \d+/);
+    await expect(rows.last()).toContainText(/No tasks|Nothing finished/); // the owner hands work out
     await page.getByTestId('how-scored').click();
     await expect(page.getByTestId('how-scored-text')).toContainText('Five video edits outweigh twenty-five phone calls');
 
@@ -44,7 +44,7 @@ test.describe('Fair Insights', () => {
     await expect(page.getByTestId('insights-day')).toContainText(/\d+ \w{3}/);
     await expect(page.getByTestId('kpi-completed')).toContainText('Yesterday');
     await expect(page.getByTestId('leaderboard-scope')).toContainText('Yesterday');
-    await expect(page.getByTestId('leaderboard-row').first()).not.toContainText('Nothing executed'); // someone executed work yesterday
+    await expect(page.getByTestId('leaderboard-row').first()).not.toContainText(/No tasks|Nothing finished/); // someone finished work yesterday
     await page.getByTestId('insights-day').click();
     const marked = page.getByTestId('insights-day-panel').locator('button[data-day]:has(span)');
     await expect(marked.first()).toBeVisible(); // days with work carry a dot

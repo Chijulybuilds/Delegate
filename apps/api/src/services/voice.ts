@@ -122,7 +122,7 @@ export const VOICE_TOOLS = [
   },
   {
     name: 'team_progress',
-    description: "Owner only: how each person is doing (work done weighted by size, on time, right first time) for a day or the last week.",
+    description: "Owner only: how each person is doing for a day or the last week: points (finished tasks weighted by size), tasks finished of those they had, on time, approved first time, overdue now.",
     parameters: { type: 'OBJECT', properties: { day: str('"today", "yesterday", a date YYYY-MM-DD, or "week".') } },
   },
   {
@@ -397,10 +397,10 @@ export class VoiceService {
         return {
           ok: true,
           period: day ?? 'the last 7 days',
-          team: { executed: v.team.completed, workHours: v.team.workHours, onTime: v.team.onTimeRate, blockedNow: v.team.blockedNow, awaitingAudit: v.team.awaitingAudit },
+          team: { finished: v.team.completed, of: v.team.assigned, points: v.team.points, onTime: v.team.onTimeRate, overdueNow: v.team.overdueNow, blockedNow: v.team.blockedNow, awaitingAudit: v.team.awaitingAudit },
           people: v.rows
-            .filter((r) => r.completed > 0)
-            .map((r) => ({ name: r.fullName, impactScore: r.impactScore, executed: r.completed, workHours: r.workHours, onTime: r.onTimeRate, rightFirstTime: r.firstTimeRate, openNow: r.openNow })),
+            .filter((r) => r.completed > 0 || r.assigned > 0)
+            .map((r) => ({ name: r.fullName, points: r.points, finished: r.completed, of: r.assigned, onTime: r.onTimeRate, approvedFirstTime: r.firstTimeRate, openNow: r.openNow, overdueNow: r.overdueNow })),
           nothingFrom: v.rows.filter((r) => r.completed === 0 && r.userId !== ctx.userId).map((r) => r.fullName),
         };
       }

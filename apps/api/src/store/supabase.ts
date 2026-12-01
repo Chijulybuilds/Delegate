@@ -4,6 +4,7 @@ import {
   withDefaultSettings,
   type AppNotification,
   type Department,
+  type Feedback,
   type IntegrationProvider,
   type LedgerEvent,
   type Member,
@@ -75,6 +76,10 @@ const toEvent = (r: Row): LedgerEvent => ({ ...camel<LedgerEvent>(r), id: String
 
 const NIL_UUID = '00000000-0000-0000-0000-000000000000';
 const TASK_SIZE_MIGRATION = 'supabase/migrations/20261122000000_task_size.sql';
+const DELETE_FEEDBACK_MIGRATION = 'supabase/migrations/20261201000000_delete_tasks_feedback.sql';
+const needsUpdate = (what: string) => new HttpError(503, `${what} needs a database update: in Supabase → SQL Editor, run ${DELETE_FEEDBACK_MIGRATION}.`, 'migration_needed');
+const missingFunction = (e: DbError) => !!e && (['PGRST202', '42883'].includes(e.code ?? '') || /could not find the function|does not exist/i.test(e.message));
+const missingTable = (e: DbError) => !!e && (['42P01', 'PGRST205'].includes(e.code ?? '') || /could not find the table|does not exist/i.test(e.message));
 /** PostgREST's "no such column" (the schema cache doesn't know it yet). */
 const isMissingColumn = (e: DbError, column: string) => !!e && (['PGRST204', '42703'].includes(e.code ?? '') || /column/i.test(e.message)) && e.message.includes(column);
 export class SupabaseStore implements Store {
@@ -146,6 +151,11 @@ export class SupabaseStore implements Store {
       // Task size is optional: without it the app still runs, tasks just save without a size.
       this.hasTaskSize = !(await missing('tasks', 'id, size'));
       if (!this.hasTaskSize) console.warn(`\n  ⚠ Task sizes won't be saved until you run ${TASK_SIZE_MIGRATION} (Supabase → SQL Editor).\n`);
+      // Deleting tasks and beta feedback are optional too: the rest of the app runs without them.
+      const del = await this.db.rpc('delete_task', { p_task: NIL_UUID });
+      if (missingFunction(del.error) || (await missing('feedback', 'id'))) {
+        console.warn(`\n  ⚠ "Delete task" and "Feedback" need ${DELETE_FEEDBACK_MIGRATION} (Supabase → SQL Editor).\n`);
+      }
       return null;
     } catch (error) {
       return error instanceof Error && /fetch failed|ENOTFOUND|ECONNREFUSED|Invalid API key|JWT/i.test(error.message)
@@ -350,6 +360,24 @@ export class SupabaseStore implements Store {
     const data = check(res, 'updating task');
     if (!data) throw notFound('Task not found');
     return toTask(data);
+  }
+  async deleteTask(id: string) {
+    const task = await this.getTask(id);
+    if (!task) return;
+    // Proof files first (best effort): they live in storage, outside the database.
+    try {
+      const paths = (await this.listProofs(id)).map((p) => p.filePath).filter((p): p is string => !!p);
+      if (paths.length) await this.db.storage.from(this.bucket).remove(paths);
+    } catch (error) {
+      console.error('[supabase] could not remove the task’s proof files', error);
+    }
+    // delete_task lifts the history's append-only guard for this one task.
+    const { error } = await this.db.rpc('delete_task', { p_task: id });
+    if (missingFunction(error)) throw needsUpdate('Deleting tasks');
+    if (error) {
+      console.error('[supabase] delete_task failed', error);
+      throw new HttpError(500, 'Could not delete the task', 'db_error');
+    }
   }
   async countTasksByStatus(orgId?: string) {
     const counts = Object.fromEntries(TASK_STATUSES.map((s) => [s, 0])) as Record<TaskStatus, number>;
@@ -565,6 +593,18 @@ export class SupabaseStore implements Store {
     const q = p.id ? this.db.from('playbooks').update(payload).eq('id', p.id) : this.db.from('playbooks').insert(payload);
     return camel<Playbook>(one(await q.select('*').single(), 'saving playbook'));
   }
+  // Beta feedback ------------------------------------------------------------
+  async insertFeedback(input: Omit<Feedback, 'id' | 'createdAt'>) {
+    const res = await this.db.from('feedback').insert(snake(input)).select('*').single();
+    if (missingTable(res.error)) throw needsUpdate('Sending feedback');
+    return camel<Feedback>(one(res, 'saving feedback'));
+  }
+  async listFeedback(limit: number) {
+    const res = await this.db.from('feedback').select('*').order('created_at', { ascending: false }).limit(limit);
+    if (missingTable(res.error)) return [];
+    return rows(res, 'listing feedback').map((r) => camel<Feedback>(r));
+  }
+
   async deletePlaybook(id: string) {
     check(await this.db.from('playbooks').delete().eq('id', id), 'removing playbook');
   }

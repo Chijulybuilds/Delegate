@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { AdminOrgRow, AdminOverview, AdminUserRow, LedgerEvent } from '@delegate/shared';
-import { LogOut, Search, ShieldCheck } from 'lucide-react';
+import type { AdminFeedbackRow, AdminOrgRow, AdminOverview, AdminUserRow, FeedbackKind, LedgerEvent } from '@delegate/shared';
+import { LogOut, Search, ShieldCheck, Star } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { ColumnChart, StackedBar, StatTile } from '../components/charts';
@@ -164,7 +164,7 @@ function AdminLogin({ onSuccess }: { onSuccess: (token: string) => void }) {
   );
 }
 
-type Tab = 'overview' | 'orgs' | 'users' | 'ledger';
+type Tab = 'overview' | 'orgs' | 'users' | 'feedback' | 'ledger';
 
 function AdminConsole({ token, email, onSignOut }: { token: string; email: string; onSignOut: () => void }) {
   const [tab, setTab] = useState<Tab>('overview');
@@ -193,6 +193,7 @@ function AdminConsole({ token, email, onSignOut }: { token: string; email: strin
             { value: 'overview', label: 'Overview' },
             { value: 'orgs', label: 'Workspaces' },
             { value: 'users', label: 'Users' },
+            { value: 'feedback', label: 'Feedback' },
             { value: 'ledger', label: 'Ledger' },
           ]}
         />
@@ -200,6 +201,7 @@ function AdminConsole({ token, email, onSignOut }: { token: string; email: strin
           {tab === 'overview' && <Overview token={token} />}
           {tab === 'orgs' && <Orgs token={token} />}
           {tab === 'users' && <Users token={token} />}
+          {tab === 'feedback' && <FeedbackList token={token} />}
           {tab === 'ledger' && <Ledger token={token} />}
         </motion.div>
       </div>
@@ -396,6 +398,67 @@ function Users({ token }: { token: string }) {
           </tbody>
         </table>
       </Card>
+    </div>
+  );
+}
+
+const KIND: Record<FeedbackKind, { label: string; className: string }> = {
+  idea: { label: 'Idea', className: 'bg-s-approved-soft text-s-approved-ink' },
+  problem: { label: 'Problem', className: 'bg-s-open-soft text-s-open-ink' },
+  praise: { label: 'Praise', className: 'bg-s-done-soft text-s-done-ink' },
+  other: { label: 'Other', className: 'bg-milk-2 text-ink-2' },
+};
+
+/** What beta testers sent from the app (Feedback in the sidebar), newest first. */
+function FeedbackList({ token }: { token: string }) {
+  const [kind, setKind] = useState<'all' | FeedbackKind>('all');
+  const { data, isLoading } = useQuery({ queryKey: ['admin', 'feedback'], queryFn: () => api.get<{ feedback: AdminFeedbackRow[] }>('/admin/feedback', token), refetchInterval: 30_000 });
+  if (isLoading || !data) return <Spinner />;
+  const rows = data.feedback.filter((f) => kind === 'all' || f.kind === kind);
+  const rated = data.feedback.filter((f) => f.rating);
+  const average = rated.length ? rated.reduce((a, f) => a + f.rating!, 0) / rated.length : null;
+  return (
+    <div className="space-y-4" data-testid="admin-feedback">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <StatTile label="Messages" value={data.feedback.length} />
+        <StatTile label="Problems" value={data.feedback.filter((f) => f.kind === 'problem').length} />
+        <StatTile label="Ideas" value={data.feedback.filter((f) => f.kind === 'idea').length} />
+        <StatTile label="Average rating" value={average === null ? '—' : `${average.toFixed(1)} / 5`} hint={rated.length ? `from ${rated.length} rating${rated.length === 1 ? '' : 's'}` : undefined} />
+      </div>
+      <Segmented
+        value={kind}
+        onChange={setKind}
+        options={[{ value: 'all', label: 'All' }, ...(['problem', 'idea', 'praise', 'other'] as const).map((k) => ({ value: k, label: KIND[k].label }))]}
+      />
+      {rows.length === 0 ? (
+        <Card className="p-8 text-center text-sm text-mute">No feedback yet.</Card>
+      ) : (
+        <div className="space-y-3">
+          {rows.map((f) => (
+            <Card key={f.id} className="p-5" data-testid="admin-feedback-row">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                <span className={cx('rounded-full px-2.5 py-1 text-xs font-medium', KIND[f.kind].className)}>{KIND[f.kind].label}</span>
+                <span className="text-sm font-medium">{f.fullName ?? 'Unknown person'}</span>
+                <span className="text-xs text-faint">
+                  {[f.email, f.role, f.orgName].filter(Boolean).join(' · ')}
+                </span>
+                {f.rating && (
+                  <span className="flex items-center gap-0.5" title={`${f.rating} out of 5`}>
+                    {[1, 2, 3, 4, 5].map((n) => (
+                      <Star key={n} className={cx('size-3.5', n <= f.rating! ? 'fill-[#f5b301] text-[#f5b301]' : 'text-line-2')} strokeWidth={1.6} />
+                    ))}
+                  </span>
+                )}
+                <span className="ml-auto text-xs text-faint" title={new Date(f.createdAt).toLocaleString()}>
+                  {timeAgo(f.createdAt)}
+                </span>
+              </div>
+              <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed text-ink-2">{f.message}</p>
+              {f.page && <p className="mt-2 font-mono text-[0.6875rem] text-faint">from {f.page}</p>}
+            </Card>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
