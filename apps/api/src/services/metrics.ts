@@ -1,4 +1,4 @@
-import { isSettledByRecall, SIZE_META, sizeOf, TASK_SIZES, type LedgerEvent, type TaskSize, type Member, type MemberRole, type StandupBrief, type Task, type VelocityResponse, type VelocityRow } from '@delegate/shared';
+import { isSettledByRecall, SIZE_META, sizeOf, TASK_SIZES, type AttentionTask, type WorkStages, type LedgerEvent, type TaskSize, type Member, type MemberRole, type StandupBrief, type Task, type VelocityResponse, type VelocityRow } from '@delegate/shared';
 import type { Store } from '../store/types.js';
 import { badRequest } from '../lib/errors.js';
 import type { TaskSizer } from './ai.js';
@@ -177,16 +177,24 @@ export class MetricsService {
      * or still overdue from earlier (back to the start of the plan's history). Work blocked on
      * someone else right now doesn't count against them.
      */
-    const hadIn = (t: Task) => {
+    const inPeriod = (t: Task) => {
       if (!ofSize(t) || time(t.createdAt) >= range.end) return false;
       if (finishedIn(t, range.start, range.end)) return true;
       const done = finishedAt(t);
       if (done < range.start) return false; // finished before this period
-      if (t.status === 'blocked') return false;
       const inRange = (at: number) => at >= range.start && at < range.end;
       const due = t.dueAt ? time(t.dueAt) : NaN;
       return inRange(time(t.createdAt)) || inRange(due) || (due < range.start && due >= allDays[0]!.start);
     };
+    const hadIn = (t: Task) => inPeriod(t) && t.status !== 'blocked';
+    /** Where this period's tasks are now, by the board's lanes (and blocked, off the board). */
+    const stagesOf = (list: Task[]): WorkStages => ({
+      notStarted: list.filter((t) => t.status === 'open').length,
+      inMotion: list.filter((t) => t.status === 'in_progress').length,
+      blocked: list.filter((t) => t.status === 'blocked').length,
+      executed: list.filter((t) => t.status === 'done').length,
+      audited: list.filter((t) => t.status === 'approved').length,
+    });
 
     // The ledger behind the fair clock.
     const ids = new Set(shipped.map((t) => t.id));
@@ -208,15 +216,17 @@ export class MetricsService {
     /** On time, for the tasks someone had: finished by the deadline, or (unfinished) not past it yet. */
     const timeliness = (had: Task[]) => {
       let onTime = 0;
-      let of = 0;
+      let lateDone = 0;
+      let lateOpen = 0;
       for (const t of had) {
         const d = judged.get(t.id);
         if (d) {
-          of++;
           if (d.onTime) onTime++;
-        } else if (dueOf(t) < until) of++; // not finished, and past its deadline: late
+          else lateDone++;
+        } else if (dueOf(t) < until) lateOpen++; // not finished, and past its deadline: late
       }
-      return { onTime, onTimeOf: of, onTimeRate: of ? onTime / of : null };
+      const of = onTime + lateDone + lateOpen;
+      return { onTime, lateDone, lateOpen, onTimeOf: of, onTimeRate: of ? onTime / of : null };
     };
     const unfinishedNow = (t: Task) => t.status === 'open' || t.status === 'in_progress';
 
@@ -225,6 +235,7 @@ export class MetricsService {
       const had = tasks.filter((t) => t.assigneeId === m.userId && hadIn(t));
       const sizeMix = Object.fromEntries(TASK_SIZES.map((z) => [z, mine.filter((d) => d.size === z).length])) as Record<TaskSize, number>;
       const open = tasks.filter((t) => t.assigneeId === m.userId && unfinishedNow(t));
+      const stages = stagesOf(tasks.filter((t) => t.assigneeId === m.userId && inPeriod(t)));
       return {
         userId: m.userId,
         fullName: m.fullName,
@@ -237,6 +248,7 @@ export class MetricsService {
         ...timeliness(had),
         firstTimeRate: rate(mine, (d) => d.firstTime),
         sizeMix,
+        stages,
         openNow: open.length,
         overdueNow: open.filter((t) => t.dueAt && time(t.dueAt) < now).length,
         blockedNow: tasks.filter((t) => t.assigneeId === m.userId && t.status === 'blocked').length,
@@ -253,6 +265,14 @@ export class MetricsService {
     });
     const teamHad = tasks.filter(hadIn);
     const teamOpen = tasks.filter(unfinishedNow);
+    // What needs attention right now (whatever the period): overdue, blocked, waiting for the audit.
+    const lite = (t: Task): AttentionTask => ({ id: t.id, seq: t.seq, title: t.title, assigneeId: t.assigneeId, dueAt: t.dueAt, submittedAt: t.submittedAt, waitingOnId: t.waitingOnId, blockedReason: t.blockedReason });
+    const byDue = (a: Task, b: Task) => (a.dueAt ?? '').localeCompare(b.dueAt ?? '');
+    const attention = {
+      overdue: teamOpen.filter((t) => t.dueAt && time(t.dueAt) < now).sort(byDue).map(lite),
+      blocked: tasks.filter((t) => t.status === 'blocked').sort((a, b) => (a.blockedAt ?? '').localeCompare(b.blockedAt ?? '')).map(lite),
+      toAudit: tasks.filter((t) => t.status === 'done').sort((a, b) => (a.submittedAt ?? '').localeCompare(b.submittedAt ?? '')).map(lite),
+    };
 
     return {
       scope: viewer && viewer.role !== 'owner' ? 'me' : 'team',
@@ -274,9 +294,11 @@ export class MetricsService {
         overdueNow: teamOpen.filter((t) => t.dueAt && time(t.dueAt) < now).length,
         blockedNow: tasks.filter((t) => t.status === 'blocked').length,
         awaitingAudit: tasks.filter((t) => t.status === 'done').length,
+        stages: stagesOf(tasks.filter(inPeriod)),
       },
       rows,
       daily,
+      attention,
     };
   }
 

@@ -417,6 +417,27 @@ export interface TaskDetail {
   events: LedgerEvent[];
 }
 
+/** Where a period's tasks are now, by the board's lanes (blocked ones wait off the board). */
+export interface WorkStages {
+  notStarted: number;
+  inMotion: number;
+  blocked: number;
+  executed: number;
+  audited: number;
+}
+
+/** A task that needs the owner's attention (Insights → On time & attention). */
+export interface AttentionTask {
+  id: string;
+  seq: number;
+  title: string;
+  assigneeId: string;
+  dueAt: string | null;
+  submittedAt: string | null;
+  waitingOnId: string | null;
+  blockedReason: string | null;
+}
+
 /**
  * One person on the Insights leaderboard, for the period in view. Every number is their own (none
  * is relative to anyone else), so it reads the same whoever else is on the team.
@@ -436,12 +457,18 @@ export interface VelocityRow {
   avgHoursToGreen: number | null;
   /** Of their tasks whose deadline came in this period (or were finished in it), how many were done by the deadline. Unfinished and overdue counts as late. */
   onTime: number;
+  /** Finished, but after the deadline. */
+  lateDone: number;
+  /** Not finished, and past the deadline. */
+  lateOpen: number;
   onTimeOf: number;
   onTimeRate: number | null;
   /** Share approved at the first audit, without changes requested (of the audited ones). */
   firstTimeRate: number | null;
   /** How many tasks of each size they finished. */
   sizeMix: Record<TaskSize, number>;
+  /** Where their tasks from this period are now. */
+  stages: WorkStages;
   /** Not finished yet, right now: open or in motion. */
   openNow: number;
   /** Of those, past their deadline. */
@@ -475,8 +502,11 @@ export interface VelocityResponse {
     overdueNow: number;
     blockedNow: number;
     awaitingAudit: number;
+    stages: WorkStages;
   };
   rows: VelocityRow[];
+  /** Right now, whatever the period: overdue, blocked, and waiting for the audit (oldest first). */
+  attention: { overdue: AttentionTask[]; blocked: AttentionTask[]; toAudit: AttentionTask[] };
   /** Finished per day (workspace time), oldest first, with the points earned. */
   daily: Array<{ date: string; completed: number; points: number }>;
 }

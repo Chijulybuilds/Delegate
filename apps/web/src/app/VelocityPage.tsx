@@ -11,7 +11,9 @@ import { useAuth } from '../lib/auth';
 import { pct } from '../lib/format';
 import { PageHeader } from './AppShell';
 import { useSizeTasks, useVelocity, useWorkspace } from './data';
+import { TeamOnTime, TeamOverview } from './InsightsTeam';
 import { sizeOptions } from './options';
+import { TaskDrawer } from './TaskDrawer';
 
 /**
  * Insights (owner only: they compare teammates). The leaderboard ranks by points: finished tasks,
@@ -34,7 +36,9 @@ const MEANINGS: Array<[string, string]> = [
   ['Why the leader changes between 7, 14 and 30 days', 'Points add up over the period you pick. Someone who finished a lot this week can lead the 7-day view, while someone steady all month leads the 30-day view. Both are right for their period.'],
 ];
 
-export default function VelocityPage({ embedded = false }: { embedded?: boolean }) {
+export type InsightsView = 'overview' | 'ontime' | 'numbers';
+
+export default function VelocityPage({ embedded = false, view = 'numbers' }: { embedded?: boolean; view?: InsightsView }) {
   const ws = useWorkspace().data;
   const { config } = useAuth();
   const toast = useToast();
@@ -66,6 +70,7 @@ export default function VelocityPage({ embedded = false }: { embedded?: boolean 
     return key === today ? `Today · ${label}` : key === dates[dates.length - 2] ? `Yesterday · ${label}` : label;
   };
 
+  const period = day ? dayLabel(day) : `Last ${days} days`;
   const windowPicker = <Segmented value={days} onChange={(v) => set({ days: v, day: null })} options={WINDOWS.map((w) => ({ value: w, label: `${w} days` }))} />;
   const intro = personal ? 'How you’re doing: your own tasks only. Only you and your workspace owner see these numbers.' : 'Who gets the most done, on time and to standard. Only you see this.';
 
@@ -132,6 +137,9 @@ export default function VelocityPage({ embedded = false }: { embedded?: boolean 
             </div>
           )}
 
+          {!personal && view === 'overview' && <TeamOverview data={data} period={period} />}
+          {!personal && view === 'ontime' && <TeamOnTime data={data} ws={ws} period={period} onOpen={(id) => set({ task: id })} />}
+
           {personal ? (
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6" data-testid="my-tiles">
               <StatTile
@@ -146,7 +154,7 @@ export default function VelocityPage({ embedded = false }: { embedded?: boolean 
               <StatTile label="Overdue now" value={data.team.overdueNow} hint="past the deadline" testId="kpi-overdue" />
               <StatTile label="Waiting for audit" value={data.team.awaitingAudit} hint="finished, not yet checked" />
             </div>
-          ) : (
+          ) : view === 'numbers' && (
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
             <StatTile
               label="Finished"
@@ -162,6 +170,7 @@ export default function VelocityPage({ embedded = false }: { embedded?: boolean 
           </div>
           )}
 
+          {(personal || view === 'numbers') && (
           <Card className="p-5 sm:p-6">
             <h2 className="text-[0.9375rem] font-medium">{personal ? 'Tasks you finished per day' : 'Tasks finished per day'}</h2>
             <p className="text-xs text-faint">Click a day, or pick any date above, to see that day’s numbers{personal ? '' : ' and leaderboard'}</p>
@@ -182,10 +191,11 @@ export default function VelocityPage({ embedded = false }: { embedded?: boolean 
               />
             </div>
           </Card>
+          )}
 
           {personal ? (
-            data.rows[0] && <MyWork row={data.rows[0]} period={day ? dayLabel(day) : `last ${days} days`} single={!!day} />
-          ) : (
+            data.rows[0] && <MyWork row={data.rows[0]} period={period} single={!!day} />
+          ) : view === 'numbers' && (
           <Card className="overflow-hidden">
             <div className="flex flex-wrap items-end justify-between gap-3 px-5 pb-3 pt-5 sm:px-6">
               <div>
@@ -287,6 +297,7 @@ export default function VelocityPage({ embedded = false }: { embedded?: boolean 
           )}
         </div>
       )}
+      {!personal && ws && <TaskDrawer taskId={params.get('task')} intent={null} onClose={() => set({ task: null })} ws={ws} />}
     </div>
   );
 }

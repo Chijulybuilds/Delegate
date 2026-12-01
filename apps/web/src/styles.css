@@ -98,6 +98,15 @@
     0 6px 6px -2px rgb(15 23 42 / 0.14), 0 16px 26px -10px rgb(15 23 42 / 0.18), 0 32px 56px -24px rgb(15 23 42 / 0.26);
 }
 
+/* Chart colours for task stages and timeliness (checked for colour-blind readers, light and dark). */
+:root {
+  --chart-not-started: #e5484d;
+  --chart-in-motion: #e8a317;
+  --chart-blocked: #8e4ec6;
+  --chart-executed: #2f9e6a;
+  --chart-audited: #2b7fff;
+}
+
 /*
  * Dark theme — the dashboard only. AppShell sets data-theme="dark" on <html> while you're inside
  * the app (and removes it on the way out), so the landing page and sign-in always stay light.
@@ -132,6 +141,11 @@ html[data-theme='dark'] {
   --color-s-active-ink: #f6c766;
   --color-s-done-ink: #7ad8ab;
   --color-s-approved-ink: #9cc2ff;
+  --chart-not-started: #e5484d;
+  --chart-in-motion: #c39620;
+  --chart-blocked: #a070d8;
+  --chart-executed: #3bb27a;
+  --chart-audited: #4a91ff;
   --color-on-ink-ok: #1e6b47;
   --color-on-ink-bad: #b4232a;
   --color-bubble: #1d4a37;

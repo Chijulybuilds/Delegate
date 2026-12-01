@@ -26,6 +26,7 @@ test.describe('Fair Insights', () => {
   test('Insights: a points leaderboard in plain numbers, a size filter, and a day you can click into', async ({ page }) => {
     await loginAs(page, 'demo-ada');
     await page.getByRole('link', { name: 'Insights' }).click();
+    await page.getByTestId('insights-tab-numbers').click();
     const rows = page.getByTestId('leaderboard-row');
     await expect(rows).toHaveCount(6);
     await expect(rows.first().getByTestId('row-finished')).toContainText(/\d+ of \d+/);
@@ -55,6 +56,29 @@ test.describe('Fair Insights', () => {
     await page.getByTestId('insights-day-clear').click();
     await expect(page.getByTestId('insights-day')).toContainText('All 14 days');
     await expect(page.getByTestId('leaderboard-scope')).toContainText('last 14 days');
+  });
+
+  test('the owner’s Insights, simply: an overview with who’s leading, then on time and what needs attention', async ({ page }) => {
+    await loginAs(page, 'demo-ada');
+    await page.getByRole('link', { name: 'Insights' }).click();
+    // Overview: how the team is doing, and who's leading.
+    await expect(page.getByTestId('insights-tab-overview')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByTestId('section-team')).toContainText('How is the team doing?');
+    await expect(page.getByTestId('segmented-bar')).toBeVisible();
+    await expect(page.getByTestId('section-team')).toContainText('Done and checked');
+    await expect(page.getByTestId('podium-card')).toHaveCount(3);
+    await expect(page.getByTestId('points-row')).toHaveCount(6);
+    await expect(page.getByTestId('velocity-table')).toHaveCount(0); // the full table waits on "All numbers"
+
+    // On time & attention.
+    await page.getByTestId('insights-tab-ontime').click();
+    await expect(page.getByTestId('section-on-time')).toContainText('Is work done on time?');
+    await expect(page.getByTestId('on-time-row').first()).toBeVisible();
+    const overdue = page.getByTestId('attention-overdue');
+    await expect(overdue).toContainText('Patch dependency CVE in image service');
+    await overdue.getByTestId('attention-task').first().click();
+    await expect(page.getByTestId('drawer-title')).toHaveText('Patch dependency CVE in image service');
+    await expect(page).toHaveURL(/tab=ontime/);
   });
 
   test('team members see "My insights": only their own work, never the team', async ({ page }) => {

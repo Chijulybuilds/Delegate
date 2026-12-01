@@ -124,7 +124,11 @@ describe('the leaderboard', () => {
       open('not-yet', 5); // due later today: not judged yet
     });
     const maya = (await get()).rows.find((r) => r.userId === 'demo-maya')!;
-    expect(maya).toMatchObject({ completed: 1, assigned: 3, onTime: 1, onTimeOf: 2, onTimeRate: 0.5, openNow: 2, overdueNow: 1, points: 4 });
+    const v = await get();
+    expect(maya).toMatchObject({ completed: 1, assigned: 3, onTime: 1, lateDone: 0, lateOpen: 1, onTimeOf: 2, onTimeRate: 0.5, openNow: 2, overdueNow: 1, points: 4 });
+    expect(maya.stages).toEqual({ notStarted: 2, inMotion: 0, blocked: 0, executed: 0, audited: 1 });
+    // Needs attention: the overdue one, by name.
+    expect(v.attention.overdue.map((t) => t.id)).toEqual(['late-one']);
   });
 
   it('a size filter compares people on that kind of work only; unsized tasks are estimated from their words', async () => {
