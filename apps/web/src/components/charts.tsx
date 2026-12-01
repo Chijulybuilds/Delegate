@@ -214,7 +214,7 @@ export function SegmentedBar({ title, parts, unit = 'tasks', empty = 'Nothing ye
               onMouseEnter={() => setHover(p.key)}
               onMouseLeave={() => setHover(null)}
             >
-              {p.value / total >= 0.08 && <span className={cx('truncate px-2 text-[0.75rem] font-semibold tabular-nums', p.ink === 'dark' ? 'text-[#1b1b1a]' : 'text-white')}>{share(p.value)}%</span>}
+              {p.value / total >= 0.12 && <span className={cx('truncate px-2 text-[0.75rem] font-semibold tabular-nums', p.ink === 'dark' ? 'text-[#1b1b1a]' : 'text-white')}>{share(p.value)}%</span>}
               {hover === p.key && (
                 <div className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-2 -translate-x-1/2 whitespace-nowrap rounded-lg bg-ink px-2.5 py-1.5 text-xs text-milk shadow-[var(--shadow-float)]">
                   {p.label} · {p.value} {unit} ({share(p.value)}%)
@@ -223,9 +223,9 @@ export function SegmentedBar({ title, parts, unit = 'tasks', empty = 'Nothing ye
             </motion.div>
           ))}
       </div>
-      <figcaption className="mt-4 flex flex-wrap gap-x-5 gap-y-2">
+      <figcaption className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 sm:mt-4 sm:gap-x-5 sm:gap-y-2">
         {parts.map((p) => (
-          <span key={p.key} className="inline-flex items-center gap-2 text-sm text-ink-2" onMouseEnter={() => setHover(p.key)} onMouseLeave={() => setHover(null)}>
+          <span key={p.key} className="inline-flex items-center gap-1.5 text-xs text-ink-2 sm:gap-2 sm:text-sm" onMouseEnter={() => setHover(p.key)} onMouseLeave={() => setHover(null)}>
             <span className="size-2.5 rounded-[3px]" style={{ background: p.color }} />
             {p.label}
             <span className="font-medium tabular-nums text-ink">{p.value}</span>

@@ -1,16 +1,14 @@
-import type { AttentionTask, VelocityResponse, VelocityRow, WorkStages } from '@delegate/shared';
-import { AlertTriangle, CheckCircle2, ChevronRight, Hourglass, PauseCircle, Trophy } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
-import { InlineBar, SegmentedBar, SplitBar, StatTile, type BarPart } from '../components/charts';
-import { Avatar, Card, cx } from '../components/ui';
-import { pct, timeAgo } from '../lib/format';
-import { memberName, type WorkspaceData } from './data';
+import { SIZE_META, TASK_SIZES, type VelocityResponse, type VelocityRow, type WorkStages } from '@delegate/shared';
+import { Trophy } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { InlineBar, SegmentedBar, SplitBar, type BarPart } from '../components/charts';
+import { Avatar, cx } from '../components/ui';
+import { pct } from '../lib/format';
 
 /*
- * The owner's Insights, in plain language, split over two tabs:
- *   Overview            How is the team doing? · Who's leading?
- *   On time & attention Is work done on time? · What needs my attention?
- * (The full table lives on a third tab, "All numbers".)
+ * Insights on one screen: a few cards, each answering one question at a glance.
+ *   Owner:  How is the team doing? · Who's leading? · Points · On time · Tasks per day
+ *   Member: Your tasks · Your score · Tasks per day · What you finished
  */
 
 const points = (p: number) => (Number.isInteger(p) ? String(p) : p.toFixed(1));
@@ -36,259 +34,237 @@ function timingParts(r: Pick<VelocityRow, 'onTime' | 'lateDone' | 'lateOpen'>): 
   ];
 }
 
-/** "about 5 hours", "about 2 days". */
-function duration(h: number | null) {
-  if (h === null) return '—';
-  if (h < 1) return 'under an hour';
-  if (h < 24) return `about ${plural(Math.round(h), 'hour')}`;
-  const d = Math.round((h / 24) * 10) / 10;
-  return `about ${d} day${d === 1 ? '' : 's'}`;
-}
-
-function Section({ title, sub, children, testId }: { title: string; sub?: string; children: ReactNode; testId?: string }) {
+/** A card of the insights grid: rounded, roomy, a small title and its content. */
+export function Tile({ title, aside, children, className, dark, testId }: { title: string; aside?: ReactNode; children: ReactNode; className?: string; dark?: boolean; testId?: string }) {
   return (
-    <section className="space-y-3" data-testid={testId}>
-      <div>
-        <h2 className="text-[1.0625rem] font-medium tracking-[-0.01em]">{title}</h2>
-        {sub && <p className="text-xs text-faint">{sub}</p>}
+    <section
+      className={cx('flex min-w-0 flex-col rounded-[1.5rem] p-4 sm:rounded-[1.75rem] sm:p-6', dark ? 'obsidian text-milk shadow-[var(--shadow-float)]' : 'border border-line bg-paper shadow-[var(--shadow-card)]', className)}
+      data-testid={testId}
+    >
+      <div className="mb-2.5 flex items-center justify-between gap-3 sm:mb-3">
+        <h2 className={cx('text-[0.9375rem] font-medium', dark && 'text-milk')}>{title}</h2>
+        {aside}
       </div>
       {children}
     </section>
   );
 }
 
-/**
- * One person's row: name, bar, figure. Side by side on wide screens; on a phone the bar drops onto
- * its own line under the name so it never gets squeezed.
- */
-function BarRow({ row, bar, figure, testId }: { row: Pick<VelocityRow, 'fullName' | 'avatarUrl'>; bar: ReactNode; figure?: ReactNode; testId?: string }) {
-  return (
-    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm" data-testid={testId}>
-      <span className="min-w-0 flex-1 sm:w-[180px] sm:flex-none">
-        <Person row={row} size={24} />
-      </span>
-      {figure !== undefined && <span className="order-2 shrink-0 text-right tabular-nums sm:order-3 sm:w-32">{figure}</span>}
-      <span className="order-3 w-full sm:order-2 sm:w-auto sm:flex-1">{bar}</span>
-    </li>
-  );
-}
-
-function Person({ row, size = 26 }: { row: Pick<VelocityRow, 'fullName' | 'avatarUrl'>; size?: number }) {
+function Person({ row, size = 24, dark }: { row: Pick<VelocityRow, 'fullName' | 'avatarUrl'>; size?: number; dark?: boolean }) {
   return (
     <span className="flex min-w-0 items-center gap-2.5">
       <Avatar name={row.fullName} src={row.avatarUrl} size={size} />
-      <span className="truncate font-medium">{row.fullName}</span>
+      <span className={cx('truncate text-sm font-medium', dark && 'text-milk')}>{row.fullName}</span>
     </span>
   );
 }
 
-/* --------------------------------------------------------------------------- Overview */
-
-export function TeamOverview({ data, period }: { data: VelocityResponse; period: string }) {
-  const { team, rows } = data;
-  const leaders = rows.filter((r) => r.points > 0).slice(0, 3);
-  const top = rows[0]?.points ?? 0;
+/** Small label + value pairs beside a hero number. */
+function Stat({ label, value, tone, testId }: { label: string; value: ReactNode; tone?: 'bad'; testId?: string }) {
   return (
-    <div className="space-y-8">
-      <Section title="How is the team doing?" sub={period} testId="section-team">
-        <div className="grid gap-3 sm:grid-cols-3">
-          <StatTile
-            label="Tasks finished"
-            value={team.assigned ? `${team.completed} of ${team.assigned}` : team.completed}
-            hint={team.assigned > team.completed ? `${plural(team.assigned - team.completed, 'task')} not finished yet` : 'everything finished'}
-            testId="kpi-completed"
-          />
-          <StatTile label="On time" value={pct(team.onTimeRate)} hint="finished by the deadline" testId="kpi-on-time" />
-          <StatTile label="Overdue right now" value={team.overdueNow} hint={team.overdueNow ? 'past the deadline, not finished' : 'nothing is late'} testId="kpi-overdue" />
+    <div data-testid={testId}>
+      <p className="text-xs text-mute">{label}</p>
+      <p className={cx('mt-0.5 text-lg font-medium leading-tight sm:text-[1.375rem]', tone === 'bad' && 'text-s-open-ink')}>{value}</p>
+    </div>
+  );
+}
+
+function Hero({ data, scope }: { data: VelocityResponse; scope: string }) {
+  const { team } = data;
+  return (
+    <div data-testid="kpi-completed">
+      <p className="text-xs text-mute">Tasks finished</p>
+      <p className="text-[2.25rem] font-medium leading-none tracking-display sm:text-[2.75rem]">
+        {team.completed}
+        {team.assigned > 0 && <span className="ml-1.5 text-[1.25rem] tracking-normal text-faint sm:text-[1.5rem]">of {team.assigned}</span>}
+      </p>
+      <span className="sr-only">{scope}</span>
+    </div>
+  );
+}
+
+/* --------------------------------------------------------------------------- owner */
+
+export function TeamTile({ data, scope, className }: { data: VelocityResponse; scope: string; className?: string }) {
+  const { team } = data;
+  return (
+    <Tile title="How is the team doing?" aside={<span className="text-xs text-faint" data-testid="leaderboard-scope">{scope}</span>} className={className} testId="section-team">
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:gap-x-10">
+        <Hero data={data} scope={scope} />
+        <div className="grid grid-cols-3 gap-3 sm:contents">
+          <Stat label="On time" value={pct(team.onTimeRate)} testId="kpi-on-time" />
+          <Stat label="Overdue now" value={team.overdueNow} tone={team.overdueNow ? 'bad' : undefined} testId="kpi-overdue" />
+          <Stat label="To check" value={team.awaitingAudit} />
         </div>
-        <Card className="p-5 sm:p-6">
-          <h3 className="text-[0.9375rem] font-medium">Where the tasks are now</h3>
-          <p className="mb-5 text-xs text-faint">Every task from this period, by where it is on the board today</p>
-          <SegmentedBar title="Where the tasks are now" parts={stageParts(team.stages)} empty="No tasks in this period." />
-        </Card>
-      </Section>
-
-      <Section title="Who’s leading?" sub="Ranked by points: each finished task earns points by its size (Quick 1, Small 2, Medium 4, Large 8, Huge 16), half when late or sent back" testId="section-leaders">
-        {leaders.length === 0 ? (
-          <Card className="p-6 text-sm text-mute">Nobody has finished a task in this period yet.</Card>
-        ) : (
-          <div className="grid gap-3 sm:grid-cols-3" data-testid="podium">
-            {leaders.map((r, i) => (
-              <Card key={r.userId} className={cx('relative p-5', i === 0 && 'ring-1 ring-ink/80')} data-testid="podium-card">
-                <span className={cx('absolute right-4 top-4 grid size-8 place-items-center rounded-full text-sm font-semibold', i === 0 ? 'obsidian text-milk' : 'bg-milk-2 text-ink-2')}>
-                  {i === 0 ? <Trophy className="size-4" /> : i + 1}
-                </span>
-                <Avatar name={r.fullName} src={r.avatarUrl} size={44} />
-                <p className="mt-3 truncate pr-10 font-medium">{r.fullName}</p>
-                <p className="mt-1 text-[1.75rem] font-medium leading-none tracking-display">
-                  {points(r.points)} <span className="text-sm font-normal text-mute">points</span>
-                </p>
-                <p className="mt-2 text-xs text-mute">
-                  {plural(r.completed, 'task')} finished{r.onTimeRate !== null ? ` · ${pct(r.onTimeRate)} on time` : ''}
-                </p>
-              </Card>
-            ))}
-          </div>
-        )}
-        <Card className="p-5 sm:p-6">
-          <h3 className="text-[0.9375rem] font-medium">Points for everyone</h3>
-          <p className="mb-4 text-xs text-faint">Longest bar = the most work finished</p>
-          <ul className="space-y-3" data-testid="points-bars">
-            {rows.map((r) => (
-              <BarRow
-                key={r.userId}
-                row={r}
-                testId="points-row"
-                bar={r.points > 0 ? <InlineBar value={r.points} max={top} label={points(r.points)} /> : <span className="text-xs text-faint">{r.assigned ? 'No tasks finished yet' : 'No tasks in this period'}</span>}
-              />
-            ))}
-          </ul>
-        </Card>
-      </Section>
-    </div>
+      </div>
+      <div className="mt-auto pt-4 sm:pt-5">
+        <SegmentedBar title="Where the tasks are now" parts={stageParts(team.stages)} empty="No tasks in this period." />
+      </div>
+    </Tile>
   );
 }
 
-/* ------------------------------------------------------------------ On time & attention */
-
-export function TeamOnTime({ data, ws, period, onOpen }: { data: VelocityResponse; ws: WorkspaceData; period: string; onOpen: (taskId: string) => void }) {
-  const timed = data.rows.filter((r) => r.onTimeOf > 0).sort((a, b) => (b.onTimeRate ?? 0) - (a.onTimeRate ?? 0) || b.onTimeOf - a.onTimeOf);
-  const untimed = data.rows.filter((r) => r.onTimeOf === 0);
-  const speed = data.rows.filter((r) => r.avgHoursToGreen !== null).sort((a, b) => a.avgHoursToGreen! - b.avgHoursToGreen!);
-  const slowest = Math.max(1, ...speed.map((r) => r.avgHoursToGreen!));
-  const legend = timingParts({ onTime: 0, lateDone: 0, lateOpen: 0 });
+export function LeadersTile({ data }: { data: VelocityResponse }) {
+  const leaders = data.rows.filter((r) => r.points > 0).slice(0, 3);
+  const [first, ...rest] = leaders;
   return (
-    <div className="space-y-8">
-      <Section title="Is work done on time?" sub={period} testId="section-on-time">
-        <Card className="p-5 sm:p-6">
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <h3 className="text-[0.9375rem] font-medium">On time, person by person</h3>
-              <p className="text-xs text-faint">Their tasks whose deadline has come: done on time, done late, or still not done</p>
-            </div>
-            <div className="flex flex-wrap gap-x-4 gap-y-1">
-              {legend.map((p) => (
-                <span key={p.key} className="inline-flex items-center gap-1.5 text-xs text-ink-2">
-                  <span className="size-2.5 rounded-[3px]" style={{ background: p.color }} />
-                  {p.label}
-                </span>
-              ))}
-            </div>
-          </div>
-          <ul className="mt-5 space-y-4" data-testid="on-time-rows">
-            {timed.map((r) => (
-              <BarRow
-                key={r.userId}
-                row={r}
-                testId="on-time-row"
-                bar={<SplitBar parts={timingParts(r)} label={`${r.fullName}, on time`} />}
-                figure={
-                  <>
-                    <span className="font-medium">{pct(r.onTimeRate)}</span> <span className="text-xs text-faint">({r.onTime} of {r.onTimeOf})</span>
-                  </>
-                }
-              />
-            ))}
-            {timed.length === 0 && <li className="text-sm text-mute">No deadlines have come yet in this period.</li>}
-          </ul>
-          {untimed.length > 0 && timed.length > 0 && <p className="mt-4 text-xs text-faint">No deadlines yet: {untimed.map((r) => r.fullName).join(', ')}</p>}
-        </Card>
-
-        <Card className="p-5 sm:p-6">
-          <h3 className="text-[0.9375rem] font-medium">How long tasks take</h3>
-          <p className="mb-4 text-xs text-faint">From getting a task to finishing it, not counting time blocked. Shorter is faster; bigger tasks take longer.</p>
-          {speed.length === 0 ? (
-            <p className="text-sm text-mute">No tasks finished in this period yet.</p>
-          ) : (
-            <ul className="space-y-3" data-testid="speed-rows">
-              {speed.map((r) => (
-                <BarRow key={r.userId} row={r} bar={<SpeedBar hours={r.avgHoursToGreen!} max={slowest} />} figure={<span className="text-ink-2">{duration(r.avgHoursToGreen)}</span>} />
-              ))}
-            </ul>
-          )}
-        </Card>
-      </Section>
-
-      <Attention data={data} ws={ws} onOpen={onOpen} />
-    </div>
-  );
-}
-
-function SpeedBar({ hours, max }: { hours: number; max: number }) {
-  return (
-    <div className="h-2 w-full">
-      <div className="h-full rounded-r-[4px] bg-ink/55" style={{ width: `${Math.max(3, (hours / max) * 100)}%` }} />
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------------ What needs my attention? */
-
-function Attention({ data, ws, onOpen }: { data: VelocityResponse; ws: WorkspaceData; onOpen: (taskId: string) => void }) {
-  const { overdue, blocked, toAudit } = data.attention;
-  const name = (id: string | null) => (id ? memberName(ws.members, id) : '');
-  const now = Date.now();
-  const late = (t: AttentionTask) => {
-    const h = (now - Date.parse(t.dueAt!)) / 3_600_000;
-    return h < 24 ? `${plural(Math.max(1, Math.round(h)), 'hour')} late` : `${plural(Math.round(h / 24), 'day')} late`;
-  };
-  const groups = [
-    { key: 'overdue', title: 'Overdue', icon: AlertTriangle, tone: 'text-s-open-ink bg-s-open-soft', items: overdue, detail: (t: AttentionTask) => `${name(t.assigneeId)} · ${late(t)}`, empty: 'Nothing is late.' },
-    { key: 'blocked', title: 'Blocked', icon: PauseCircle, tone: 'text-[var(--chart-blocked)] bg-[color-mix(in_srgb,var(--chart-blocked)_14%,transparent)]', items: blocked, detail: (t: AttentionTask) => `${name(t.assigneeId)}${t.waitingOnId ? ` · waiting on ${name(t.waitingOnId)}` : ''}`, empty: 'Nothing is stuck.' },
-    { key: 'audit', title: 'Waiting for your check', icon: CheckCircle2, tone: 'text-s-done-ink bg-s-done-soft', items: toAudit, detail: (t: AttentionTask) => `${name(t.assigneeId)}${t.submittedAt ? ` · finished ${timeAgo(t.submittedAt)}` : ''}`, empty: 'Nothing to check.' },
-  ];
-  const clear = overdue.length + blocked.length + toAudit.length === 0;
-  return (
-    <Section title="What needs my attention?" sub="Right now, whatever the period above. Click a task to open it." testId="section-attention">
-      {clear ? (
-        <Card className="flex items-center gap-3 p-6 text-sm text-ink-2">
-          <CheckCircle2 className="size-5 text-s-done" /> All clear: nothing overdue, blocked or waiting for you.
-        </Card>
+    <Tile title="Who’s leading" aside={<Trophy className="size-4 text-milk/70" />} dark testId="section-leaders">
+      {!first ? (
+        <p className="text-sm text-milk/70">Nobody has finished a task yet.</p>
       ) : (
-        <div className="grid gap-3 lg:grid-cols-3">
-          {groups.map(({ key, ...g }) => (
-            <AttentionCard key={key} {...g} onOpen={onOpen} />
-          ))}
+        <div className="flex flex-1 flex-col" data-testid="podium">
+          <div className="flex items-center gap-3" data-testid="podium-card">
+            <Avatar name={first.fullName} src={first.avatarUrl} size={44} />
+            <div className="min-w-0">
+              <p className="truncate font-medium text-milk">{first.fullName}</p>
+              <p className="text-xs text-milk/60">
+                {plural(first.completed, 'task')} finished{first.onTimeRate !== null ? ` · ${pct(first.onTimeRate)} on time` : ''}
+              </p>
+            </div>
+          </div>
+          <p className="mt-3 text-[2rem] font-medium leading-none tracking-display text-milk sm:text-[2.5rem]">
+            {points(first.points)} <span className="text-base font-normal tracking-normal text-milk/60">points</span>
+          </p>
+          <ul className="mt-auto space-y-2 pt-3 sm:pt-4">
+            {rest.map((r, i) => (
+              <li key={r.userId} className="flex items-center gap-3 rounded-2xl bg-white/[0.08] px-3 py-2" data-testid="podium-card">
+                <span className="w-4 text-sm font-semibold text-milk/60">{i + 2}</span>
+                <span className="min-w-0 flex-1">
+                  <Person row={r} size={22} dark />
+                </span>
+                <span className="text-sm tabular-nums text-milk">{points(r.points)}</span>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
-    </Section>
+    </Tile>
   );
 }
 
-function AttentionCard({ title, icon: Icon, tone, items, detail, empty, onOpen }: { title: string; icon: typeof Hourglass; tone: string; items: AttentionTask[]; detail: (t: AttentionTask) => string; empty: string; onOpen: (id: string) => void }) {
-  const [all, setAll] = useState(false);
-  const shown = all ? items : items.slice(0, 5);
+/** A short list that scrolls inside its card if the team is big, so the page itself stays on one screen. */
+function List({ children, testId }: { children: ReactNode; testId?: string }) {
   return (
-    <Card className="flex flex-col p-5" data-testid={`attention-${title.split(' ')[0]!.toLowerCase()}`}>
-      <div className="flex items-center gap-2.5">
-        <span className={cx('grid size-8 place-items-center rounded-full', tone)}>
-          <Icon className="size-4" />
+    <ul className="-mr-2 max-h-[232px] space-y-3 overflow-y-auto pr-2" data-testid={testId}>
+      {children}
+    </ul>
+  );
+}
+
+export function PointsTile({ data }: { data: VelocityResponse }) {
+  const top = data.rows[0]?.points ?? 0;
+  return (
+    <Tile title="Points" aside={<span className="text-xs text-faint">bigger tasks earn more</span>} testId="points-tile">
+      <List testId="points-bars">
+        {data.rows.map((r) => (
+          <li key={r.userId} className="grid grid-cols-[minmax(0,130px)_1fr] items-center gap-3" data-testid="points-row">
+            <Person row={r} />
+            {r.points > 0 ? <InlineBar value={r.points} max={top} label={points(r.points)} /> : <span className="text-xs text-faint">{r.assigned ? 'None finished yet' : 'No tasks'}</span>}
+          </li>
+        ))}
+      </List>
+    </Tile>
+  );
+}
+
+export function OnTimeTile({ data }: { data: VelocityResponse }) {
+  const timed = data.rows.filter((r) => r.onTimeOf > 0).sort((a, b) => (b.onTimeRate ?? 0) - (a.onTimeRate ?? 0) || b.onTimeOf - a.onTimeOf);
+  const legend = timingParts({ onTime: 0, lateDone: 0, lateOpen: 0 });
+  return (
+    <Tile
+      title="On time"
+      aside={
+        <span className="flex gap-2.5">
+          {legend.map((p) => (
+            <span key={p.key} className="inline-flex items-center gap-1 text-[0.6875rem] text-mute">
+              <span className="size-2 rounded-[2px]" style={{ background: p.color }} />
+              {p.key === 'on-time' ? 'On time' : p.key === 'late' ? 'Late' : 'Overdue'}
+            </span>
+          ))}
         </span>
-        <h3 className="text-[0.9375rem] font-medium">{title}</h3>
-        <span className="ml-auto rounded-full bg-milk-2 px-2 py-0.5 text-xs font-medium tabular-nums text-ink-2">{items.length}</span>
-      </div>
-      {items.length === 0 ? (
-        <p className="mt-4 text-sm text-faint">{empty}</p>
+      }
+      testId="section-on-time"
+    >
+      {timed.length === 0 ? (
+        <p className="text-sm text-mute">No deadlines have come yet.</p>
       ) : (
-        <ul className="mt-3 divide-y divide-line">
-          {shown.map((t) => (
-            <li key={t.id}>
-              <button onClick={() => onOpen(t.id)} className="group flex w-full items-center gap-2 py-2.5 text-left" data-testid="attention-task">
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium group-hover:underline">{t.title}</span>
-                  <span className="block truncate text-xs text-mute">{detail(t)}</span>
+        <List testId="on-time-rows">
+          {timed.map((r) => (
+            <li key={r.userId} data-testid="on-time-row">
+              <div className="mb-1.5 flex items-center justify-between gap-3">
+                <Person row={r} size={22} />
+                <span className="shrink-0 text-sm tabular-nums">
+                  <span className="font-medium">{pct(r.onTimeRate)}</span> <span className="text-xs text-faint">({r.onTime}/{r.onTimeOf})</span>
                 </span>
-                <ChevronRight className="size-4 shrink-0 text-faint" />
-              </button>
+              </div>
+              <SplitBar parts={timingParts(r)} label={`${r.fullName}, on time`} />
+            </li>
+          ))}
+        </List>
+      )}
+    </Tile>
+  );
+}
+
+/* --------------------------------------------------------------------------- member */
+
+export function MyTasksTile({ data, scope, className }: { data: VelocityResponse; scope: string; className?: string }) {
+  const { team } = data;
+  return (
+    <Tile title="Your tasks" aside={<span className="text-xs text-faint" data-testid="leaderboard-scope">{scope}</span>} className={className} testId="my-tiles">
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:gap-x-10">
+        <Hero data={data} scope={scope} />
+        <div className="grid grid-cols-2 gap-3 sm:contents">
+          <Stat label="Overdue now" value={team.overdueNow} tone={team.overdueNow ? 'bad' : undefined} testId="kpi-overdue" />
+          <Stat label="Waiting for a check" value={team.awaitingAudit} />
+        </div>
+      </div>
+      <div className="mt-auto pt-4 sm:pt-5">
+        <SegmentedBar title="Where your tasks are now" parts={stageParts(team.stages)} empty="You had no tasks in this period." />
+      </div>
+    </Tile>
+  );
+}
+
+export function MyScoreTile({ data }: { data: VelocityResponse }) {
+  const { team } = data;
+  return (
+    <Tile title="Your score" dark testId="my-score">
+      <p className="text-[2.25rem] font-medium leading-none tracking-display text-milk sm:text-[2.75rem]" data-testid="kpi-points">
+        {points(team.points)} <span className="text-base font-normal tracking-normal text-milk/60">points</span>
+      </p>
+      <p className="mt-1 text-xs text-milk/60">Each task you finish earns points by its size.</p>
+      <div className="mt-auto grid grid-cols-2 gap-2 pt-4">
+        <div className="rounded-2xl bg-white/[0.08] px-3 py-2.5">
+          <p className="text-xs text-milk/60">On time</p>
+          <p className="text-lg font-medium text-milk">{pct(team.onTimeRate)}</p>
+        </div>
+        <div className="rounded-2xl bg-white/[0.08] px-3 py-2.5">
+          <p className="text-xs text-milk/60">Approved first time</p>
+          <p className="text-lg font-medium text-milk">{pct(team.firstTimeRate)}</p>
+        </div>
+      </div>
+    </Tile>
+  );
+}
+
+export function MySizesTile({ row }: { row: VelocityRow | undefined }) {
+  const sizes = row ? [...TASK_SIZES].reverse().filter((z) => row.sizeMix[z] > 0) : [];
+  const most = Math.max(1, ...sizes.map((z) => row!.sizeMix[z]));
+  return (
+    <Tile title="What you finished" testId="my-work">
+      {!row || row.completed === 0 ? (
+        <p className="text-sm text-mute">Nothing finished in this period yet.</p>
+      ) : (
+        <ul className="space-y-3">
+          {sizes.map((z) => (
+            <li key={z} className="grid grid-cols-[72px_1fr] items-center gap-3 text-sm" data-testid={`my-size-${z}`}>
+              <span className="text-ink-2">{SIZE_META[z].label}</span>
+              <InlineBar value={row.sizeMix[z]} max={most} label={`${row.sizeMix[z]} × ${SIZE_META[z].points}`} />
             </li>
           ))}
         </ul>
       )}
-      {items.length > 5 && (
-        <button onClick={() => setAll((v) => !v)} className="mt-2 self-start text-xs font-medium text-mute hover:text-ink">
-          {all ? 'Show fewer' : `Show all ${items.length}`}
-        </button>
-      )}
-    </Card>
+    </Tile>
   );
 }

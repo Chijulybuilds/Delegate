@@ -133,9 +133,10 @@ test.describe('Collaboration', () => {
     await loginAs(page, 'demo-ada');
     await page.getByRole('link', { name: 'Insights' }).click();
     await expect(page.getByTestId('kpi-completed')).toBeVisible();
-    await page.getByTestId('insights-tab-numbers').click();
+    await page.getByTestId('all-numbers').click();
     await expect(page.getByTestId('velocity-table').locator('tbody tr')).toHaveCount(6);
-    await page.getByRole('tab', { name: 'Standup' }).click();
+    await page.keyboard.press('Escape');
+    await page.getByTestId('morning-brief').click();
     const brief = page.getByTestId('standup-brief');
     await expect(brief).toContainText('Blockers');
     await expect(brief).toContainText('Negotiate courier contract renewal');

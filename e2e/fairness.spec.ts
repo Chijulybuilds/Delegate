@@ -28,13 +28,15 @@ test.describe('Fair Insights', () => {
   test('Insights: a points leaderboard in plain numbers, a size filter, and a day you can click into', async ({ page }) => {
     await loginAs(page, 'demo-ada');
     await page.getByRole('link', { name: 'Insights' }).click();
-    await page.getByTestId('insights-tab-numbers').click();
+    // The full table opens on top of the one-screen view.
+    await page.getByTestId('all-numbers').click();
     const rows = page.getByTestId('leaderboard-row');
     await expect(rows).toHaveCount(6);
     await expect(rows.first().getByTestId('row-finished')).toContainText(/\d+ of \d+/);
     await expect(rows.last()).toContainText(/No tasks|Nothing finished/); // the owner hands work out
     await page.getByTestId('how-scored').click();
     await expect(page.getByTestId('how-scored-text')).toContainText('Five video edits outweigh twenty-five phone calls');
+    await page.keyboard.press('Escape');
 
     // One kind of work only.
     await choose(page, 'insights-size', 'l');
@@ -47,7 +49,7 @@ test.describe('Fair Insights', () => {
     await expect(page.getByTestId('insights-day')).toContainText(/\d+ \w{3}/);
     await expect(page.getByTestId('kpi-completed')).toContainText('Yesterday');
     await expect(page.getByTestId('leaderboard-scope')).toContainText('Yesterday');
-    await expect(page.getByTestId('leaderboard-row').first()).not.toContainText(/No tasks|Nothing finished/); // someone finished work yesterday
+    await expect(page.getByTestId('points-row').first()).not.toContainText(/No tasks|None finished/); // someone finished work yesterday
     await page.getByTestId('insights-day').click();
     const marked = page.getByTestId('insights-day-panel').locator('button[data-day]:has(span)');
     await expect(marked.first()).toBeVisible(); // days with work carry a dot
@@ -60,27 +62,21 @@ test.describe('Fair Insights', () => {
     await expect(page.getByTestId('leaderboard-scope')).toContainText('last 14 days');
   });
 
-  test('the owner’s Insights, simply: an overview with who’s leading, then on time and what needs attention', async ({ page }) => {
+  test('the owner’s Insights on one screen: the team, who’s leading, points, on time and tasks per day', async ({ page }) => {
     await loginAs(page, 'demo-ada');
     await page.getByRole('link', { name: 'Insights' }).click();
-    // Overview: how the team is doing, and who's leading.
-    await expect(page.getByTestId('insights-tab-overview')).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByTestId('section-team')).toContainText('How is the team doing?');
     await expect(page.getByTestId('segmented-bar')).toBeVisible();
     await expect(page.getByTestId('section-team')).toContainText('Done and checked');
     await expect(page.getByTestId('podium-card')).toHaveCount(3);
     await expect(page.getByTestId('points-row')).toHaveCount(6);
-    await expect(page.getByTestId('velocity-table')).toHaveCount(0); // the full table waits on "All numbers"
-
-    // On time & attention.
-    await page.getByTestId('insights-tab-ontime').click();
-    await expect(page.getByTestId('section-on-time')).toContainText('Is work done on time?');
     await expect(page.getByTestId('on-time-row').first()).toBeVisible();
-    const overdue = page.getByTestId('attention-overdue');
-    await expect(overdue).toContainText('Patch dependency CVE in image service');
-    await overdue.getByTestId('attention-task').first().click();
-    await expect(page.getByTestId('drawer-title')).toHaveText('Patch dependency CVE in image service');
-    await expect(page).toHaveURL(/tab=ontime/);
+    await expect(page.getByTestId('per-day')).toBeVisible();
+    await expect(page.getByTestId('velocity-table')).toHaveCount(0); // the full table waits behind "All numbers"
+    await expect(page.getByRole('tab', { name: 'Overview' })).toHaveCount(0); // no tabs
+    // The morning brief opens on top too.
+    await page.getByTestId('morning-brief').click();
+    await expect(page.getByTestId('standup-brief')).toContainText('Blockers');
   });
 
   test('team members see "My insights": only their own work, never the team', async ({ page }) => {
@@ -96,7 +92,7 @@ test.describe('Fair Insights', () => {
     await page.getByTestId('insights-day').click();
     await page.getByTestId('insights-day-yesterday').click();
     await expect(page.getByTestId('kpi-completed')).toContainText('Yesterday');
-    await page.getByTestId('how-scored').click();
+    await page.getByTestId('all-numbers').click(); // "What these mean"
     await expect(page.getByTestId('how-scored-text')).toContainText('Only you and your workspace owner');
   });
 });
