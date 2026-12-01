@@ -15,3 +15,6 @@ voice/enhanced/
 voice/clean/
 convo/*.wav
 convo/takes/
+voice-el/
+out-el/
+convo/chatterbox/
