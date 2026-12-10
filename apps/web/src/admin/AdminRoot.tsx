@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { AdminFeedbackRow, AdminOrgRow, AdminOverview, AdminUserRow, FeedbackKind, LedgerEvent } from '@delegate/shared';
-import { LogOut, Search, ShieldCheck, Star } from 'lucide-react';
+import type { AdminFeedbackRow, AdminOrgRow, AdminOverview, AdminUserRow, AdminWorkspaceRequest, FeedbackKind, LedgerEvent } from '@delegate/shared';
+import { Check, LogOut, Search, ShieldCheck, Star, X } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { ColumnChart, StackedBar, StatTile } from '../components/charts';
@@ -164,7 +164,7 @@ function AdminLogin({ onSuccess }: { onSuccess: (token: string) => void }) {
   );
 }
 
-type Tab = 'overview' | 'orgs' | 'users' | 'feedback' | 'ledger';
+type Tab = 'overview' | 'requests' | 'orgs' | 'users' | 'feedback' | 'ledger';
 
 function AdminConsole({ token, email, onSignOut }: { token: string; email: string; onSignOut: () => void }) {
   const [tab, setTab] = useState<Tab>('overview');
@@ -191,6 +191,7 @@ function AdminConsole({ token, email, onSignOut }: { token: string; email: strin
           onChange={setTab}
           options={[
             { value: 'overview', label: 'Overview' },
+            { value: 'requests', label: 'Workspace requests' },
             { value: 'orgs', label: 'Workspaces' },
             { value: 'users', label: 'Users' },
             { value: 'feedback', label: 'Feedback' },
@@ -199,6 +200,7 @@ function AdminConsole({ token, email, onSignOut }: { token: string; email: strin
         />
         <motion.div key={tab} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, ease: EASE }} className="mt-6">
           {tab === 'overview' && <Overview token={token} />}
+          {tab === 'requests' && <WorkspaceRequests token={token} />}
           {tab === 'orgs' && <Orgs token={token} />}
           {tab === 'users' && <Users token={token} />}
           {tab === 'feedback' && <FeedbackList token={token} />}
@@ -259,6 +261,54 @@ function Overview({ token }: { token: string }) {
           </div>
         </Card>
       </div>
+    </div>
+  );
+}
+
+function WorkspaceRequests({ token }: { token: string }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const { data, isLoading } = useQuery({
+    queryKey: ['admin', 'workspace-requests'],
+    queryFn: () => api.get<{ requests: AdminWorkspaceRequest[] }>('/admin/workspace-requests', token),
+    refetchInterval: 15_000,
+  });
+  const review = useMutation({
+    mutationFn: ({ id, action }: { id: string; action: 'approve' | 'reject' }) =>
+      api.post(`/admin/workspace-requests/${id}/${action}`, {}, token),
+    onSuccess: (_result, variables) => {
+      qc.invalidateQueries({ queryKey: ['admin'] });
+      toast.success(variables.action === 'approve' ? 'Workspace approved and created' : 'Workspace request declined');
+    },
+    onError: (e) => toast.error(e),
+  });
+  if (isLoading || !data) return <Spinner />;
+  if (!data.requests.length) return <Card className="p-8 text-center text-sm text-mute">No workspace requests awaiting review.</Card>;
+  return (
+    <div className="space-y-3" data-testid="admin-workspace-requests">
+      <p className="text-sm text-mute">Review new company workspaces before they can be created.</p>
+      {data.requests.map((request) => (
+        <Card key={request.id} className="p-5" data-testid="admin-workspace-request">
+          <div className="flex flex-wrap items-start gap-4">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-base font-medium">{request.name}</h2>
+                <span className="rounded-full bg-s-open-soft px-2.5 py-1 text-xs text-s-open-ink">Pending review</span>
+              </div>
+              <p className="mt-1 text-sm text-ink-2">Requested by {request.fullName} · {request.email}</p>
+              <p className="mt-1 text-xs text-faint">Submitted {timeAgo(request.createdAt)} · {request.timezone}{request.assistantName ? ` · Assistant: ${request.assistantName}` : ''}</p>
+            </div>
+            <div className="flex shrink-0 gap-2">
+              <Button size="sm" variant="outline" onClick={() => review.mutate({ id: request.id, action: 'reject' })} loading={review.isPending && review.variables?.id === request.id && review.variables.action === 'reject'} disabled={review.isPending}>
+                <X className="size-3.5" /> Decline
+              </Button>
+              <Button size="sm" onClick={() => review.mutate({ id: request.id, action: 'approve' })} loading={review.isPending && review.variables?.id === request.id && review.variables.action === 'approve'} disabled={review.isPending}>
+                <Check className="size-3.5" /> Approve
+              </Button>
+            </div>
+          </div>
+        </Card>
+      ))}
     </div>
   );
 }

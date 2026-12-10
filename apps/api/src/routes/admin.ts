@@ -57,6 +57,19 @@ export function adminRoutes(deps: { config: AppConfig; admin: AdminService; feed
     res.json({ orgs: await admin.orgs() });
   });
 
+  r.get('/workspace-requests', async (_req, res) => {
+    res.json({ requests: await admin.workspaceRequests() });
+  });
+
+  r.post('/workspace-requests/:id/approve', async (req, res) => {
+    res.status(201).json({ org: await admin.approveWorkspaceRequest(String(req.params.id)) });
+  });
+
+  r.post('/workspace-requests/:id/reject', async (req, res) => {
+    const body = z.object({ note: z.string().trim().max(500).optional() }).parse(req.body ?? {});
+    res.json({ request: await admin.rejectWorkspaceRequest(String(req.params.id), body.note) });
+  });
+
   r.patch('/orgs/:id', async (req, res) => {
     const body = z
       .object({ status: z.enum(['active', 'suspended']).optional(), plan: z.enum(['starter', 'team', 'enterprise']).optional() })

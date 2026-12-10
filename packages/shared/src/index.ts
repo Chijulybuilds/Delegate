@@ -248,6 +248,23 @@ export interface Organization {
   createdAt: string;
 }
 
+export interface WorkspaceRequest {
+  id: string;
+  userId: string;
+  name: string;
+  timezone: string;
+  assistantName: string;
+  status: 'pending' | 'approved' | 'rejected';
+  createdAt: string;
+  reviewedAt: string | null;
+  reviewerNote: string | null;
+}
+
+export interface AdminWorkspaceRequest extends WorkspaceRequest {
+  fullName: string;
+  email: string;
+}
+
 export interface Department {
   id: string;
   orgId: string;

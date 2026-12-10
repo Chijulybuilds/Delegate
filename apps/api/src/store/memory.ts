@@ -16,8 +16,9 @@ import {
   type TaskComment,
   type TaskProof,
   type TaskStatus,
+  type WorkspaceRequest,
 } from '@delegate/shared';
-import { HttpError, notFound } from '../lib/errors.js';
+import { conflict, HttpError, notFound } from '../lib/errors.js';
 import { uuid } from '../lib/ids.js';
 import { erasedProfile } from './types.js';
 import type { IntegrationRecord, MembershipRecord, NewTask, Store, TaskPatch } from './types.js';
@@ -31,6 +32,7 @@ export class MemoryStore implements Store {
 
   profiles = new Map<string, Profile>();
   orgs = new Map<string, Organization>();
+  workspaceRequests = new Map<string, WorkspaceRequest>();
   memberships: MembershipRecord[] = [];
   departments = new Map<string, Department>();
   tasks = new Map<string, Task>();
@@ -53,6 +55,7 @@ export class MemoryStore implements Store {
   reset() {
     this.profiles.clear();
     this.orgs.clear();
+    this.workspaceRequests.clear();
     this.memberships = [];
     this.departments.clear();
     this.tasks.clear();
@@ -136,6 +139,41 @@ export class MemoryStore implements Store {
     if (!o) throw notFound('Workspace not found');
     Object.assign(o, patch);
     return clone(o);
+  }
+
+  async createWorkspaceRequest(input: Pick<WorkspaceRequest, 'userId' | 'name' | 'timezone' | 'assistantName'>) {
+    if ([...this.workspaceRequests.values()].some((r) => r.userId === input.userId && r.status === 'pending')) {
+      throw conflict('You already have a workspace request under review');
+    }
+    const request: WorkspaceRequest = {
+      id: uuid(), ...input, status: 'pending', createdAt: now(), reviewedAt: null, reviewerNote: null,
+    };
+    this.workspaceRequests.set(request.id, request);
+    return clone(request);
+  }
+  async getPendingWorkspaceRequestForUser(userId: string) {
+    const req = [...this.workspaceRequests.values()].find((r) => r.userId === userId && r.status === 'pending');
+    return req ? clone(req) : null;
+  }
+  async getLatestWorkspaceRequestForUser(userId: string) {
+    const req = [...this.workspaceRequests.values()].filter((r) => r.userId === userId).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+    return req ? clone(req) : null;
+  }
+  async listWorkspaceRequests(status?: WorkspaceRequest['status']) {
+    return [...this.workspaceRequests.values()].filter((r) => !status || r.status === status).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(clone);
+  }
+  async getWorkspaceRequest(id: string) {
+    const req = this.workspaceRequests.get(id);
+    return req ? clone(req) : null;
+  }
+  async reviewWorkspaceRequest(id: string, status: Exclude<WorkspaceRequest['status'], 'pending'>, reviewerNote: string | null = null) {
+    const req = this.workspaceRequests.get(id);
+    if (!req) throw notFound('Workspace request not found');
+    if (req.status !== 'pending') throw conflict('This workspace request has already been reviewed');
+    req.status = status;
+    req.reviewedAt = now();
+    req.reviewerNote = reviewerNote;
+    return clone(req);
   }
 
   // Memberships ------------------------------------------------------------

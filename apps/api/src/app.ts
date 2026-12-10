@@ -70,7 +70,7 @@ export function createServices(deps: AppDeps) {
   const integrations = new IntegrationService(store, config, secrets, notifier, workspace, commands, billing, http);
   const metrics = new MetricsService(store);
   const automation = new AutomationService(store, workspace, notifier, billing, metrics, mailer);
-  const admin = new AdminService(store);
+  const admin = new AdminService(store, workspace);
   const account = new AccountService(store, billing);
   const sizer = deps.sizer ?? createSizer(config);
   const voice = new VoiceService({ config, store, workspace, metrics, http });

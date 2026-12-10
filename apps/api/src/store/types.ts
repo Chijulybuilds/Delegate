@@ -16,6 +16,7 @@ import type {
   TaskComment,
   TaskProof,
   TaskStatus,
+  WorkspaceRequest,
 } from '@delegate/shared';
 
 export interface MembershipRecord {
@@ -76,6 +77,14 @@ export interface Store {
     id: string,
     patch: Partial<Pick<Organization, 'name' | 'status' | 'plan' | 'inviteCode' | 'timezone' | 'settings'>>,
   ): Promise<Organization>;
+
+  // Workspace approval requests
+  createWorkspaceRequest(input: Pick<WorkspaceRequest, 'userId' | 'name' | 'timezone' | 'assistantName'>): Promise<WorkspaceRequest>;
+  getPendingWorkspaceRequestForUser(userId: string): Promise<WorkspaceRequest | null>;
+  getLatestWorkspaceRequestForUser(userId: string): Promise<WorkspaceRequest | null>;
+  listWorkspaceRequests(status?: WorkspaceRequest['status']): Promise<WorkspaceRequest[]>;
+  getWorkspaceRequest(id: string): Promise<WorkspaceRequest | null>;
+  reviewWorkspaceRequest(id: string, status: Exclude<WorkspaceRequest['status'], 'pending'>, reviewerNote?: string | null): Promise<WorkspaceRequest>;
 
   // Memberships (MVP: one workspace per user)
   getMembershipForUser(userId: string): Promise<MembershipRecord | null>;

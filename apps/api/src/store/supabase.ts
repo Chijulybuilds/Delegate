@@ -17,6 +17,7 @@ import {
   type TaskComment,
   type TaskProof,
   type TaskStatus,
+  type WorkspaceRequest,
 } from '@delegate/shared';
 import { HttpError, notFound } from '../lib/errors.js';
 import { erasedProfile } from './types.js';
@@ -148,6 +149,10 @@ export class SupabaseStore implements Store {
       if (await missing('tasks', 'id, recalled_from_id, recalled_to_id')) {
         return 'The Supabase database is missing the latest migration: open Supabase → SQL Editor and run supabase/migrations/20261120000000_recall.sql.';
       }
+      const WORKSPACE_REQUESTS = 'supabase/migrations/20261210000000_workspace_requests.sql';
+      if (await missing('workspace_requests', 'id, user_id, status, reviewed_at')) {
+        return `Database update needed: open Supabase → SQL Editor and run ${WORKSPACE_REQUESTS}.`;
+      }
       // Task size is optional: without it the app still runs, tasks just save without a size.
       this.hasTaskSize = !(await missing('tasks', 'id, size'));
       if (!this.hasTaskSize) console.warn(`\n  ⚠ Task sizes won't be saved until you run ${TASK_SIZE_MIGRATION} (Supabase → SQL Editor).\n`);
@@ -216,6 +221,36 @@ export class SupabaseStore implements Store {
     const data = check(await this.db.from('organizations').update(snake(patch)).eq('id', id).select('*').maybeSingle(), 'updating workspace');
     if (!data) throw notFound('Workspace not found');
     return toOrg(data);
+  }
+
+  // Workspace approval requests ------------------------------------------------
+  async createWorkspaceRequest(input: Pick<WorkspaceRequest, 'userId' | 'name' | 'timezone' | 'assistantName'>) {
+    return camel<WorkspaceRequest>(one(await this.db.from('workspace_requests').insert(snake(input)).select('*').single(), 'submitting workspace request'));
+  }
+  async getPendingWorkspaceRequestForUser(userId: string) {
+    const data = check(await this.db.from('workspace_requests').select('*').eq('user_id', userId).eq('status', 'pending').maybeSingle(), 'loading workspace request');
+    return data ? camel<WorkspaceRequest>(data) : null;
+  }
+  async getLatestWorkspaceRequestForUser(userId: string) {
+    const data = check(await this.db.from('workspace_requests').select('*').eq('user_id', userId).order('created_at', { ascending: false }).limit(1).maybeSingle(), 'loading latest workspace request');
+    return data ? camel<WorkspaceRequest>(data) : null;
+  }
+  async listWorkspaceRequests(status?: WorkspaceRequest['status']) {
+    let q = this.db.from('workspace_requests').select('*').order('created_at', { ascending: false });
+    if (status) q = q.eq('status', status);
+    return rows(await q, 'listing workspace requests').map((r) => camel<WorkspaceRequest>(r));
+  }
+  async getWorkspaceRequest(id: string) {
+    const data = check(await this.db.from('workspace_requests').select('*').eq('id', id).maybeSingle(), 'loading workspace request');
+    return data ? camel<WorkspaceRequest>(data) : null;
+  }
+  async reviewWorkspaceRequest(id: string, status: Exclude<WorkspaceRequest['status'], 'pending'>, reviewerNote: string | null = null) {
+    const data = check(
+      await this.db.from('workspace_requests').update({ status, reviewed_at: new Date().toISOString(), reviewer_note: reviewerNote }).eq('id', id).eq('status', 'pending').select('*').maybeSingle(),
+      'reviewing workspace request',
+    );
+    if (!data) throw new HttpError(409, 'This workspace request has already been reviewed', 'conflict');
+    return camel<WorkspaceRequest>(data);
   }
 
   // Memberships ------------------------------------------------------------
