@@ -22,7 +22,7 @@ export function stageParts(s: WorkStages): BarPart[] {
     { key: 'audited', label: 'Done (executed and audited)', value: s.audited, color: 'var(--chart-audited)' },
     { key: 'executed', label: 'Done, to check', value: s.executed, color: 'var(--chart-executed)' },
     { key: 'in-motion', label: 'In motion', value: s.inMotion, color: 'var(--chart-in-motion)' },
-    { key: 'blocked', label: 'Blocked', value: s.blocked, color: 'var(--chart-blocked)' },
+    { key: 'blocked', label: 'Blocked events', value: s.blocked, color: 'var(--chart-blocked)' },
     { key: 'not-started', label: 'Not started', value: s.notStarted, color: 'var(--chart-not-started)' },
   ];
 }
@@ -124,7 +124,7 @@ export function WhereTile({ data, scope, personal = false }: { data: VelocityRes
       </div>
       {data.team.stages.blocked > 0 && (
         <p className="mt-4 text-xs text-faint">
-          {personal ? 'Blocked tasks are waiting on someone else, so they don’t count against you.' : 'Blocked tasks are waiting on someone else, so they aren’t counted against anyone in “Tasks finished”.'}
+          {personal ? 'Each time one of your tasks became blocked during this period is counted here.' : 'Each time a task became blocked during this period is counted here; blocked work does not count against anyone in “Tasks finished”.'}
         </p>
       )}
     </Tile>

@@ -432,7 +432,7 @@ function SubmitProofModal({ open, onClose, taskId }: { open: boolean; onClose: (
   const toast = useToast();
   const [url, setUrl] = useState('');
   const [note, setNote] = useState('');
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
   const [drive, setDrive] = useState<{ attestation: string; preview: { fileName: string; note: string; verified: boolean } } | null>(null);
   const [stage, setStage] = useState<'idle' | 'uploading' | 'drive' | 'verifying'>('idle');
 
@@ -471,11 +471,14 @@ function SubmitProofModal({ open, onClose, taskId }: { open: boolean; onClose: (
     if (note.trim()) proofs.push({ kind: 'note', note: note.trim() });
     if (drive) proofs.push({ kind: 'link', attestation: drive.attestation });
     try {
-      if (file) {
+      if (files.length > 10) {
+        toast.error('Attach up to 10 files at a time');
+        return;
+      }
+      for (const file of files) {
         const problem = fileProblem(file);
         if (problem) {
           toast.error(problem);
-          setFile(null);
           setStage('idle');
           return;
         }
@@ -493,7 +496,7 @@ function SubmitProofModal({ open, onClose, taskId }: { open: boolean; onClose: (
       toast.success(verdict === 'pass' ? 'Executed — AI check passed' : drive?.preview.verified ? 'Executed — verified with Google Drive' : 'Executed — sent for audit');
       setUrl('');
       setNote('');
-      setFile(null);
+      setFiles([]);
       setDrive(null);
       onClose();
     } catch (err) {
@@ -516,29 +519,31 @@ function SubmitProofModal({ open, onClose, taskId }: { open: boolean; onClose: (
           <div className="relative">
             <label className="flex cursor-pointer items-center gap-3 rounded-2xl border border-dashed border-line-2 bg-milk px-4 py-3 pr-10 text-sm text-mute hover:border-ink">
               <Paperclip className="size-4 shrink-0" />
-              <span className="truncate">{file ? file.name : 'Attach a file (max 25 MB)'}</span>
+              <span className="truncate">{files.length ? `${files.length} file${files.length === 1 ? '' : 's'} selected` : 'Attach files (up to 10 · 25 MB each)'}</span>
               <input
                 type="file"
                 className="sr-only"
+                multiple
                 onChange={(e) => {
-                  const picked = e.target.files?.[0] ?? null;
+                  const picked = Array.from(e.target.files ?? []);
                   e.target.value = ''; // the same file can be picked again after a problem
-                  const problem = picked ? fileProblem(picked) : null;
+                  const problem = picked.map(fileProblem).find(Boolean) ?? null;
                   if (problem) {
                     toast.error(problem);
-                    setFile(null);
                     return;
                   }
-                  setFile(picked);
+                  setFiles((current) => {
+                    const combined = [...current, ...picked];
+                    if (combined.length > 10) {
+                      toast.error('Attach up to 10 files at a time');
+                      return current;
+                    }
+                    return combined.filter((file, index, all) => all.findIndex((candidate) => candidate.name === file.name && candidate.size === file.size && candidate.lastModified === file.lastModified) === index);
+                  });
                 }}
                 data-testid="proof-file"
               />
             </label>
-            {file && (
-              <button type="button" onClick={() => setFile(null)} className="absolute right-2.5 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-full text-mute hover:bg-ink/5 hover:text-ink" aria-label="Remove the file">
-                <X className="size-4" />
-              </button>
-            )}
           </div>
           {config?.integrations.googleDrive ? (
             <button type="button" onClick={fromDrive} disabled={stage !== 'idle'} className="flex items-center gap-3 rounded-2xl border border-dashed border-line-2 bg-milk px-4 py-3 text-left text-sm text-mute hover:border-ink disabled:opacity-60" data-testid="proof-drive">
@@ -551,6 +556,20 @@ function SubmitProofModal({ open, onClose, taskId }: { open: boolean; onClose: (
             </p>
           )}
         </div>
+        {files.length > 0 && (
+          <ul className="space-y-1.5" aria-label="Selected proof files">
+            {files.map((file, index) => (
+              <li key={`${file.name}-${file.lastModified}-${index}`} className="flex items-center gap-2 rounded-xl bg-milk px-3 py-2 text-xs text-ink-2">
+                <Paperclip className="size-3.5 shrink-0 text-mute" />
+                <span className="min-w-0 flex-1 truncate">{file.name}</span>
+                <span className="shrink-0 text-faint">{(file.size / (1024 * 1024)).toFixed(1)} MB</span>
+                <button type="button" onClick={() => setFiles((current) => current.filter((_, i) => i !== index))} className="grid size-6 shrink-0 place-items-center rounded-full text-mute hover:bg-ink/5 hover:text-ink" aria-label={`Remove ${file.name}`}>
+                  <X className="size-3.5" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
         {drive && (
           <p className={cx('flex items-start gap-2 rounded-2xl px-3.5 py-2.5 text-sm', drive.preview.verified ? 'bg-s-approved-soft text-s-approved-ink' : 'bg-s-active-soft text-s-active-ink')}>
             <ShieldCheck className="mt-0.5 size-4 shrink-0" />

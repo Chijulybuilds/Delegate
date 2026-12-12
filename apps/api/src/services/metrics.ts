@@ -193,10 +193,10 @@ export class MetricsService {
     const before = { start: range.start - span, end: range.start };
     const shippedBefore = executedIn(before.start, before.end);
     /** Where this period's tasks are now, by the board's lanes (and blocked, off the board). */
-    const stagesOf = (list: Task[]): WorkStages => ({
+    const stagesOf = (list: Task[], blockedCount?: number): WorkStages => ({
       notStarted: list.filter((t) => t.status === 'open').length,
       inMotion: list.filter((t) => t.status === 'in_progress').length,
-      blocked: list.filter((t) => t.status === 'blocked').length,
+      blocked: blockedCount ?? list.filter((t) => t.status === 'blocked').length,
       executed: list.filter((t) => t.status === 'done').length,
       audited: list.filter((t) => t.status === 'approved').length,
     });
@@ -205,7 +205,10 @@ export class MetricsService {
     const ids = new Set([...shipped, ...shippedBefore].map((t) => t.id));
     const earliest = Math.min(before.start, ...[...shipped, ...shippedBefore].map((t) => Date.parse(t.createdAt)));
     const byTask = new Map<string, LedgerEvent[]>();
-    const events = ids.size ? await this.eventsSince(orgId, new Date(earliest).toISOString()) : [];
+    const events = ids.size || tasks.length ? await this.eventsSince(orgId, new Date(Math.min(earliest, range.start)).toISOString()) : [];
+    // The blocked segment represents work that entered the blocked state during this period,
+    // rather than the current blocked backlog (which otherwise repeats in every time window).
+    const blockedEvents = events.filter((e) => e.type === 'task.blocked' && e.taskId && e.createdAt >= new Date(range.start).toISOString() && e.createdAt < new Date(range.end).toISOString());
     for (const e of events) {
       if (!e.taskId || !ids.has(e.taskId)) continue;
       byTask.set(e.taskId, [...(byTask.get(e.taskId) ?? []), e]);
@@ -241,7 +244,9 @@ export class MetricsService {
       const had = tasks.filter((t) => t.assigneeId === m.userId && hadIn(t));
       const sizeMix = Object.fromEntries(TASK_SIZES.map((z) => [z, mine.filter((d) => d.size === z).length])) as Record<TaskSize, number>;
       const open = tasks.filter((t) => t.assigneeId === m.userId && unfinishedNow(t));
-      const stages = stagesOf(tasks.filter((t) => t.assigneeId === m.userId && inPeriod(t)));
+      const personalTasks = tasks.filter((t) => t.assigneeId === m.userId && inPeriod(t));
+      const personalTaskIds = new Set(personalTasks.map((t) => t.id));
+      const stages = stagesOf(personalTasks, blockedEvents.filter((e) => personalTaskIds.has(e.taskId!)).length);
       return {
         userId: m.userId,
         fullName: m.fullName,
@@ -307,7 +312,7 @@ export class MetricsService {
         overdueNow: teamOpen.filter((t) => t.dueAt && time(t.dueAt) < now).length,
         blockedNow: tasks.filter((t) => t.status === 'blocked').length,
         awaitingAudit: tasks.filter((t) => t.status === 'done').length,
-        stages: stagesOf(tasks.filter(inPeriod)),
+        stages: stagesOf(tasks.filter(inPeriod), blockedEvents.length),
       },
       rows,
       daily,
