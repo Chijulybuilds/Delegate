@@ -25,6 +25,7 @@ export function DayPicker({
   maxDay,
   marked,
   emptyLabel,
+  today: todayProp,
   'data-testid': testId = 'day-picker',
 }: {
   value: string | null;
@@ -34,12 +35,14 @@ export function DayPicker({
   marked?: Set<string>;
   /** What the button says with no day picked, e.g. "All 14 days". */
   emptyLabel: string;
+  /** "Today" in the workspace's own timezone, when that can differ from this device's clock. */
+  today?: string;
   'data-testid'?: string;
 }) {
   const uid = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const today = keyOf(new Date());
+  const today = todayProp ?? keyOf(new Date());
   const limit = maxDay ?? today;
   const [month, setMonth] = useState(() => {
     const base = fromKey(value ?? limit);
@@ -54,7 +57,7 @@ export function DayPicker({
   }, [month]);
 
   const label = value ? fromKey(value).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: value.slice(0, 4) === today.slice(0, 4) ? undefined : 'numeric' }) : emptyLabel;
-  const yesterday = keyOf(addDays(new Date(), -1));
+  const yesterday = keyOf(addDays(fromKey(today), -1));
   const pick = (k: string | null) => {
     onChange(k);
     setOpen(false);

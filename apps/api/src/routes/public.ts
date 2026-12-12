@@ -41,7 +41,7 @@ export function publicRoutes(deps: {
       supabaseAnonKey: config.supabase?.anonKey ?? null,
       aiVerification: deps.ai.enabled,
       version: config.version,
-      billing: { stripe: !!config.stripe, paystack: !!config.paystack, demoCheckout: config.simulateProviders },
+      billing: { enabled: config.billingEnabled, stripe: !!config.stripe, paystack: !!config.paystack, demoCheckout: config.simulateProviders },
       integrations: {
         slack: !!config.slack || config.simulateProviders,
         whatsapp: { enabled: !!config.whatsapp || config.simulateProviders, businessNumber: config.whatsapp?.businessNumber ?? null, simulator: config.simulateProviders },
@@ -106,6 +106,11 @@ export function publicRoutes(deps: {
     res.json(body);
   });
 
+  r.get('/onboarding/workspace-request', authed, async (req, res) => {
+    const request = await store.getLatestWorkspaceRequestForUser(req.user!.id);
+    res.json({ request });
+  });
+
   r.post('/onboarding/workspace', authed, authLimiter, async (req, res) => {
     const body = z
       .object({
@@ -114,8 +119,8 @@ export function publicRoutes(deps: {
         assistantName: z.string().trim().max(40).optional(),
       })
       .parse(req.body);
-    const org = await workspace.createWorkspace(req.user!, body);
-    res.status(201).json({ org });
+    const request = await workspace.requestWorkspace(req.user!, body);
+    res.status(202).json({ request });
   });
 
   r.post('/onboarding/join', authed, authLimiter, async (req, res) => {

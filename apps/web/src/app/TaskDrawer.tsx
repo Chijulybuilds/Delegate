@@ -1,5 +1,5 @@
 import { availableActions, canReassign, canRecall, isManagerRole, SIZE_META, sizeOf, taskRef, TRANSITIONS, type LedgerEvent, type TaskProof, type TransitionAction } from '@delegate/shared';
-import { ArrowRight, ArrowRightLeft, Download, FileText, HardDrive, Link2, Paperclip, RotateCcw, Send, ShieldCheck, Sparkles, StickyNote, X } from 'lucide-react';
+import { ArrowRight, ArrowRightLeft, Download, FileText, HardDrive, Link2, Paperclip, RotateCcw, Send, ShieldCheck, Sparkles, StickyNote, Trash2, X } from 'lucide-react';
 import { useSearchParams } from 'react-router';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
@@ -10,7 +10,7 @@ import { pickDriveFile } from '../lib/google';
 import { getSupabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { clock, dueLabel, timeAgo, toLocalInput } from '../lib/format';
-import { memberName, useBoard, useComment, useMarkTaskRead, useNotifications, useTaskDetail, useTransition, useUpdateTask, type WorkspaceData } from './data';
+import { memberName, memberPhoto, useBoard, useComment, useDeleteTask, useMarkTaskRead, useNotifications, useTaskDetail, useTransition, useUpdateTask, type WorkspaceData } from './data';
 import { ReassignModal } from './ReassignModal';
 import { RecallModal } from './RecallModal';
 import { memberOptions, priorityOptions, sizeOptions } from './options';
@@ -36,6 +36,7 @@ function DrawerBody({ taskId, intent, onClose, ws }: { taskId: string; intent: s
   const dayStart = useBoard().data?.day.start ?? null;
   const [recalling, setRecalling] = useState(false);
   const [reassigning, setReassigning] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [, setParams] = useSearchParams();
   /** Opens another task in this panel (the original of a recall, or its copy). */
   const openOther = (id: string) => {
@@ -111,10 +112,24 @@ function DrawerBody({ taskId, intent, onClose, ws }: { taskId: string; intent: s
             {taskRef(task.seq)}
           </button>
         </div>
-        <button onClick={onClose} className="grid size-9 place-items-center rounded-full hover:bg-ink/5" aria-label="Close">
-          <X className="size-[18px]" />
-        </button>
+        <div className="flex items-center gap-1">
+          {ws.me.role === 'owner' && (
+            <button
+              onClick={() => setDeleting(true)}
+              className="grid size-9 place-items-center rounded-full text-mute transition-colors hover:bg-s-open-soft hover:text-s-open-ink"
+              aria-label="Delete task"
+              title="Delete task"
+              data-testid="drawer-delete"
+            >
+              <Trash2 className="size-[17px]" />
+            </button>
+          )}
+          <button onClick={onClose} className="grid size-9 place-items-center rounded-full hover:bg-ink/5" aria-label="Close">
+            <X className="size-[18px]" />
+          </button>
+        </div>
       </div>
+      <DeleteTaskModal open={deleting} onClose={() => setDeleting(false)} onDeleted={onClose} task={task} />
 
       <div className="flex-1 overflow-y-auto">
         <div className="px-6 pb-6 pt-5">
@@ -176,7 +191,7 @@ function DrawerBody({ taskId, intent, onClose, ws }: { taskId: string; intent: s
           <dl className="mt-6 grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-line bg-line text-sm">
             <Meta label="Assignee">
               <span className="flex min-w-0 items-center gap-2 font-medium">
-                <Avatar name={memberName(ws.members, task.assigneeId)} size={20} />
+                <Avatar name={memberName(ws.members, task.assigneeId)} src={memberPhoto(ws.members, task.assigneeId)} size={20} />
                 <span className="truncate">{memberName(ws.members, task.assigneeId)}</span>
                 {reassignable && (
                   <button onClick={() => setReassigning(true)} className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium text-mute transition-colors hover:bg-ink/[0.06] hover:text-ink" data-testid="action-reassign">
@@ -379,7 +394,7 @@ function Chat({ taskId, comments, ws }: { taskId: string; comments: Array<{ id: 
             const mine = c.authorId === ws.me.userId;
             return (
               <motion.div key={c.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: EASE }} className={cx('flex gap-2.5', mine && 'flex-row-reverse')}>
-                <Avatar name={memberName(ws.members, c.authorId)} size={26} />
+                <Avatar name={memberName(ws.members, c.authorId)} src={memberPhoto(ws.members, c.authorId)} size={26} />
                 <div className={cx('max-w-[78%] rounded-2xl px-3.5 py-2 text-sm', mine ? 'rounded-tr-md bg-ink text-milk' : 'rounded-tl-md border border-line bg-paper')}>
                   <p className="whitespace-pre-wrap">{c.body}</p>
                   <p className={cx('mt-1 text-[0.6875rem]', mine ? 'text-milk/50' : 'text-faint')}>
@@ -402,6 +417,13 @@ function Chat({ taskId, comments, ws }: { taskId: string; comments: Array<{ id: 
   );
 }
 
+/** Why a picked file can't be sent, in plain words (checked before anything is uploaded). */
+function fileProblem(f: File): string | null {
+  if (f.size === 0) return `“${f.name}” is empty (0 bytes). If it’s in OneDrive or iCloud, open it once so it downloads, then attach it again, or choose another copy.`;
+  if (f.size > 25 * 1024 * 1024) return `“${f.name}” is bigger than 25 MB. Share a link to it instead.`;
+  return null;
+}
+
 type ProofDraft = { kind: 'link' | 'note' | 'file'; url?: string; note?: string; filePath?: string; fileName?: string; attestation?: string };
 
 function SubmitProofModal({ open, onClose, taskId }: { open: boolean; onClose: () => void; taskId: string }) {
@@ -410,7 +432,7 @@ function SubmitProofModal({ open, onClose, taskId }: { open: boolean; onClose: (
   const toast = useToast();
   const [url, setUrl] = useState('');
   const [note, setNote] = useState('');
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
   const [drive, setDrive] = useState<{ attestation: string; preview: { fileName: string; note: string; verified: boolean } } | null>(null);
   const [stage, setStage] = useState<'idle' | 'uploading' | 'drive' | 'verifying'>('idle');
 
@@ -449,7 +471,17 @@ function SubmitProofModal({ open, onClose, taskId }: { open: boolean; onClose: (
     if (note.trim()) proofs.push({ kind: 'note', note: note.trim() });
     if (drive) proofs.push({ kind: 'link', attestation: drive.attestation });
     try {
-      if (file) {
+      if (files.length > 10) {
+        toast.error('Attach up to 10 files at a time');
+        return;
+      }
+      for (const file of files) {
+        const problem = fileProblem(file);
+        if (problem) {
+          toast.error(problem);
+          setStage('idle');
+          return;
+        }
         setStage('uploading');
         proofs.push(await uploadFile(file));
       }
@@ -464,7 +496,7 @@ function SubmitProofModal({ open, onClose, taskId }: { open: boolean; onClose: (
       toast.success(verdict === 'pass' ? 'Executed — AI check passed' : drive?.preview.verified ? 'Executed — verified with Google Drive' : 'Executed — sent for audit');
       setUrl('');
       setNote('');
-      setFile(null);
+      setFiles([]);
       setDrive(null);
       onClose();
     } catch (err) {
@@ -484,11 +516,35 @@ function SubmitProofModal({ open, onClose, taskId }: { open: boolean; onClose: (
           <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Shipped the v2 sequence, 5 emails live, UTM tags verified." maxLength={2000} data-testid="proof-note" />
         </Field>
         <div className="grid gap-2 sm:grid-cols-2">
-          <label className="flex cursor-pointer items-center gap-3 rounded-2xl border border-dashed border-line-2 bg-milk px-4 py-3 text-sm text-mute hover:border-ink">
-            <Paperclip className="size-4 shrink-0" />
-            <span className="truncate">{file ? file.name : 'Attach a file (max 25 MB)'}</span>
-            <input type="file" className="sr-only" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
-          </label>
+          <div className="relative">
+            <label className="flex cursor-pointer items-center gap-3 rounded-2xl border border-dashed border-line-2 bg-milk px-4 py-3 pr-10 text-sm text-mute hover:border-ink">
+              <Paperclip className="size-4 shrink-0" />
+              <span className="truncate">{files.length ? `${files.length} file${files.length === 1 ? '' : 's'} selected` : 'Attach files (up to 10 · 25 MB each)'}</span>
+              <input
+                type="file"
+                className="sr-only"
+                multiple
+                onChange={(e) => {
+                  const picked = Array.from(e.target.files ?? []);
+                  e.target.value = ''; // the same file can be picked again after a problem
+                  const problem = picked.map(fileProblem).find(Boolean) ?? null;
+                  if (problem) {
+                    toast.error(problem);
+                    return;
+                  }
+                  setFiles((current) => {
+                    const combined = [...current, ...picked];
+                    if (combined.length > 10) {
+                      toast.error('Attach up to 10 files at a time');
+                      return current;
+                    }
+                    return combined.filter((file, index, all) => all.findIndex((candidate) => candidate.name === file.name && candidate.size === file.size && candidate.lastModified === file.lastModified) === index);
+                  });
+                }}
+                data-testid="proof-file"
+              />
+            </label>
+          </div>
           {config?.integrations.googleDrive ? (
             <button type="button" onClick={fromDrive} disabled={stage !== 'idle'} className="flex items-center gap-3 rounded-2xl border border-dashed border-line-2 bg-milk px-4 py-3 text-left text-sm text-mute hover:border-ink disabled:opacity-60" data-testid="proof-drive">
               <HardDrive className="size-4 shrink-0" />
@@ -500,6 +556,20 @@ function SubmitProofModal({ open, onClose, taskId }: { open: boolean; onClose: (
             </p>
           )}
         </div>
+        {files.length > 0 && (
+          <ul className="space-y-1.5" aria-label="Selected proof files">
+            {files.map((file, index) => (
+              <li key={`${file.name}-${file.lastModified}-${index}`} className="flex items-center gap-2 rounded-xl bg-milk px-3 py-2 text-xs text-ink-2">
+                <Paperclip className="size-3.5 shrink-0 text-mute" />
+                <span className="min-w-0 flex-1 truncate">{file.name}</span>
+                <span className="shrink-0 text-faint">{(file.size / (1024 * 1024)).toFixed(1)} MB</span>
+                <button type="button" onClick={() => setFiles((current) => current.filter((_, i) => i !== index))} className="grid size-6 shrink-0 place-items-center rounded-full text-mute hover:bg-ink/5 hover:text-ink" aria-label={`Remove ${file.name}`}>
+                  <X className="size-3.5" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
         {drive && (
           <p className={cx('flex items-start gap-2 rounded-2xl px-3.5 py-2.5 text-sm', drive.preview.verified ? 'bg-s-approved-soft text-s-approved-ink' : 'bg-s-active-soft text-s-active-ink')}>
             <ShieldCheck className="mt-0.5 size-4 shrink-0" />
@@ -610,6 +680,40 @@ function RequestChangesModal({ open, onClose, taskId }: { open: boolean; onClose
   );
 }
 
+/** "Delete this task?": the owner confirms before a task is removed for good. */
+function DeleteTaskModal({ open, onClose, onDeleted, task }: { open: boolean; onClose: () => void; onDeleted: () => void; task: { id: string; seq: number; title: string; status: string } }) {
+  const del = useDeleteTask();
+  const toast = useToast();
+  const confirm = async () => {
+    try {
+      await del.mutateAsync(task.id);
+      toast.success(`Deleted ${taskRef(task.seq)}`);
+      onClose();
+      onDeleted();
+    } catch (err) {
+      toast.error(err);
+    }
+  };
+  const what = task.status === 'approved' ? ' It’s audited, so it also leaves the audit record and Insights.' : task.status === 'done' ? ' It’s executed and waiting for your audit; that goes too.' : '';
+  return (
+    <Modal open={open} onClose={onClose} title="Delete this task?" description={`${taskRef(task.seq)} · ${task.title}`}>
+      <div className="space-y-5" data-testid="delete-dialog">
+        <p className="text-sm leading-relaxed text-ink-2">
+          It’s removed for everyone, with its proof, its chat and its history.{what} This can’t be undone.
+        </p>
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="button" variant="danger" loading={del.isPending} onClick={confirm} data-testid="delete-confirm">
+            <Trash2 className="size-4" /> Delete task
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 const SOURCE_NAMES: Record<string, string> = { github: 'GitHub', slack: 'Slack', teams: 'Teams', whatsapp: 'WhatsApp', playbook: 'Playbook', gdrive: 'Google Drive' };
 
 export function describeEvent(e: LedgerEvent, ws: WorkspaceData, withTitle = false): string {
@@ -625,6 +729,8 @@ export function describeEvent(e: LedgerEvent, ws: WorkspaceData, withTitle = fal
       return `${who} assigned${title} to ${memberName(ws.members, e.meta.assigneeId as string)}${via}`;
     case 'task.recalled':
       return `${who} recalled${title} to a later day as ${e.meta.toRef}`;
+    case 'task.deleted':
+      return `${who} deleted ${e.meta.ref ?? 'a task'}${typeof e.meta.title === 'string' ? ` “${e.meta.title}”` : ''}${typeof e.meta.name === 'string' ? ` (${e.meta.name}’s)` : ''}`;
     case 'task.started':
       return `${who} started${title}${via}`;
     case 'task.blocked':

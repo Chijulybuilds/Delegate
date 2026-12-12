@@ -7,7 +7,7 @@ import { Avatar, Button, Card, cx, EmptyState, Field, Input, Modal, Select, Spin
 import { api } from '../lib/api';
 import { timeAgo } from '../lib/format';
 import { PageHeader } from './AppShell';
-import { memberName, usePlaybooks, useWorkspace, type WorkspaceData } from './data';
+import { memberName, memberPhoto, usePlaybooks, useWorkspace, type WorkspaceData } from './data';
 import { memberOptions, priorityOptions } from './options';
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -95,7 +95,7 @@ export default function PlaybooksPage() {
             <ul className="mt-4 space-y-2">
               {pb.items.map((item) => (
                 <li key={item.id} className="flex items-center gap-2.5 text-sm">
-                  <Avatar name={memberName(ws.data!.members, item.assigneeId)} size={22} />
+                  <Avatar name={memberName(ws.data!.members, item.assigneeId)} src={memberPhoto(ws.data!.members, item.assigneeId)} size={22} />
                   <span className="min-w-0 flex-1 truncate">{item.title}</span>
                   <span className="shrink-0 text-xs text-faint">due in {hoursLabel(item.dueInHours)}</span>
                 </li>

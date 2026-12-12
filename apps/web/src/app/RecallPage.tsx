@@ -8,7 +8,7 @@ import { useToast } from '../components/Toast';
 import { Avatar, Button, cx, EASE, EmptyState, PriorityTag, Segmented, Spinner, StatusBadge } from '../components/ui';
 import { dueLabel } from '../lib/format';
 import { PageHeader } from './AppShell';
-import { useHistory, useRecallMany, useWorkspace } from './data';
+import { memberPhoto, useHistory, useRecallMany, useWorkspace } from './data';
 import { RecallModal } from './RecallModal';
 import { FilterBar, isFiltered, toApiFilters, useFilterParams } from './TaskFilters';
 import { TaskDrawer } from './TaskDrawer';
@@ -174,6 +174,7 @@ export default function RecallPage() {
 
 function Row({ row, index, on, onToggle, onRecall, onOpen }: { row: AuditRow; index: number; on: boolean; onToggle: () => void; onRecall: () => void; onOpen: () => void }) {
   const t = row.task;
+  const members = useWorkspace().data?.members;
   const due = dueLabel(t.dueAt);
   const late = due.overdue && (t.status === 'open' || t.status === 'in_progress' || t.status === 'blocked');
   return (
@@ -198,7 +199,7 @@ function Row({ row, index, on, onToggle, onRecall, onOpen }: { row: AuditRow; in
           <span className="mt-0.5 block truncate text-[0.9375rem] font-medium">{t.title}</span>
         </button>
         <span className="flex items-center gap-2 text-xs text-ink-2">
-          <Avatar name={row.assigneeName} size={22} />
+          <Avatar name={row.assigneeName} src={memberPhoto(members, t.assigneeId)} size={22} />
           <span className="max-w-[120px] truncate">{row.assigneeName}</span>
         </span>
         {late && <span className="rounded-full bg-s-open-soft px-2 py-0.5 text-xs font-medium text-s-open-ink">{due.text}</span>}

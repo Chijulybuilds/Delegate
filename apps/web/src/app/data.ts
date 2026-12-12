@@ -24,7 +24,7 @@ import type {
   TransitionAction,
   VelocityResponse,
 } from '@delegate/shared';
-import { useEffect, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { getSupabase } from '../lib/supabase';
@@ -119,7 +119,7 @@ export function useStandup() {
 
 export function useInvalidateWork() {
   const qc = useQueryClient();
-  return (taskId?: string) => {
+  return useCallback((taskId?: string) => {
     qc.invalidateQueries({ queryKey: ['tasks'] });
     qc.invalidateQueries({ queryKey: ['feed'] });
     qc.invalidateQueries({ queryKey: ['velocity'] });
@@ -127,7 +127,7 @@ export function useInvalidateWork() {
     qc.invalidateQueries({ queryKey: ['history'] });
     qc.invalidateQueries({ queryKey: ['audits'] });
     if (taskId) qc.invalidateQueries({ queryKey: ['task', taskId] });
-  };
+  }, [qc]);
 }
 
 export interface TransitionVars {
@@ -245,6 +245,12 @@ export function memberName(members: Member[] | undefined, id: string | null | un
   return members?.find((m) => m.userId === id)?.fullName ?? 'Former member';
 }
 
+/** Their profile picture (the one from the account they signed up with), or null for initials. */
+export function memberPhoto(members: Member[] | undefined, id: string | null | undefined): string | null {
+  if (!id) return null;
+  return members?.find((m) => m.userId === id)?.avatarUrl ?? null;
+}
+
 /* ------------------------------------------------------------------ SaaS: billing, integrations, notifications, playbooks */
 
 export function useBilling() {
@@ -311,6 +317,20 @@ export function useReassign() {
   return useMutation({
     mutationFn: ({ id, ...body }: { id: string; assigneeId: string; note?: string }) => api.post<{ task: Task }>(`/tasks/${id}/reassign`, body),
     onSuccess: (r) => invalidate(r.task.id),
+  });
+}
+
+/** Delete a task for good (owner only): it disappears from every board, list and count. */
+export function useDeleteTask() {
+  const invalidate = useInvalidateWork();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.del<{ deleted: { id: string; ref: string; title: string } }>(`/tasks/${id}`),
+    onSuccess: (_r, id) => {
+      qc.removeQueries({ queryKey: ['task', id] });
+      void qc.invalidateQueries({ queryKey: ['notifications'] });
+      invalidate();
+    },
   });
 }
 

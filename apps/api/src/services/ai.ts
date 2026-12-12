@@ -1,7 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { z } from 'zod/v4';
-import { estimateSize, TASK_SIZES, type AiVerdict, type TaskSize } from '@delegate/shared';
+import { estimateSize, SIZE_META, TASK_SIZES, type AiVerdict, type TaskSize } from '@delegate/shared';
 import type { AppConfig } from '../config.js';
 
 export interface ProofCheckInput {
@@ -100,6 +100,16 @@ export interface TaskSizer {
   /** "ai" when Claude estimates; "rules" when it's the built-in word rules. */
   readonly method: 'ai' | 'rules';
   estimate(tasks: Array<{ id: string; title: string; description: string }>): Promise<Map<string, TaskSize>>;
+  /** One task, as it's being written: its size and a one-line reason a manager can read. */
+  weigh(task: { title: string; description: string }): Promise<{ size: TaskSize; reason: string; method: 'ai' | 'rules' }>;
+}
+
+const WeighSchema = z.object({ size: z.enum(TASK_SIZES), reason: z.string() });
+
+/** The word rules' answer, with a reason in the same plain words. */
+function ruleWeigh(task: { title: string; description: string }) {
+  const size = estimateSize(task.title, task.description);
+  return { size, reason: `${SIZE_META[size].label}: ${SIZE_META[size].hint.charAt(0).toLowerCase()}${SIZE_META[size].hint.slice(1)}.`, method: 'rules' as const };
 }
 
 const SizesSchema = z.object({
@@ -115,11 +125,16 @@ const SIZE_PROMPT = `You estimate how much work each task is, for a team task tr
 Judge the work itself, not how urgent or important it sounds. If the wording is vague, pick m.
 Return one entry for every task id you were given.`;
 
+const WEIGH_PROMPT = `${SIZE_PROMPT}
+This time there is one task, being written in a form right now. Also give the reason: one short sentence (at most 14 words) that a manager reads under the size. Name the work and how long it takes, for example "Editing a 1-hour video is about a day of focused work."`;
+
 const BATCH = 50;
 
 export class ClaudeTaskSizer implements TaskSizer {
   readonly method = 'ai' as const;
   private client: Anthropic;
+  /** The same words get the same answer (and cost nothing) while someone edits the form. */
+  private weighed = new Map<string, { size: TaskSize; reason: string }>();
 
   constructor(
     apiKey: string,
@@ -157,11 +172,44 @@ export class ClaudeTaskSizer implements TaskSizer {
     }
     return out;
   }
+
+  async weigh(task: { title: string; description: string }) {
+    const key = `${task.title.trim().toLowerCase()}\n${task.description.trim().toLowerCase().slice(0, 400)}`;
+    const known = this.weighed.get(key);
+    if (known) return { ...known, method: 'ai' as const };
+    try {
+      // Someone is waiting in a form: answer quickly or fall back to the word rules.
+      const response = await this.client.beta.messages.parse(
+        {
+          model: this.model,
+          max_tokens: 2048,
+          betas: ['server-side-fallback-2026-07-01'],
+          fallbacks: 'default',
+          output_config: { effort: 'low', format: betaZodOutputFormat(WeighSchema) },
+          system: WEIGH_PROMPT,
+          messages: [{ role: 'user', content: `<task>\n<title>${task.title}</title>\n<brief>${task.description.slice(0, 400)}</brief>\n</task>` }],
+        },
+        { timeout: 12_000, maxRetries: 0 },
+      );
+      if (response.stop_reason !== 'refusal' && response.parsed_output) {
+        const out = { size: response.parsed_output.size, reason: response.parsed_output.reason.trim().slice(0, 160) };
+        if (this.weighed.size > 500) this.weighed.delete(this.weighed.keys().next().value!);
+        this.weighed.set(key, out);
+        return { ...out, method: 'ai' as const };
+      }
+    } catch (error) {
+      if (error instanceof Anthropic.RateLimitError) console.warn('[ai] weigh rate limited');
+      else if (error instanceof Anthropic.APIError) console.warn(`[ai] weigh failed (${error.status}): ${error.message}`);
+      else console.warn('[ai] weigh failed', error);
+    }
+    return ruleWeigh(task);
+  }
 }
 
 export const ruleSizer: TaskSizer = {
   method: 'rules',
   estimate: async (tasks) => new Map(tasks.map((t) => [t.id, estimateSize(t.title, t.description)])),
+  weigh: async (task) => ruleWeigh(task),
 };
 
 export function createSizer(config: AppConfig): TaskSizer {

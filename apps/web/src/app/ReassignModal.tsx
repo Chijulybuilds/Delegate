@@ -3,7 +3,7 @@ import { ArrowRight, ArrowRightLeft } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useToast } from '../components/Toast';
 import { Avatar, Button, Field, Modal, Select, StatusBadge, Textarea } from '../components/ui';
-import { memberName, useReassign, type WorkspaceData } from './data';
+import { memberName, memberPhoto, useReassign, type WorkspaceData } from './data';
 import { memberOptions } from './options';
 
 /**
@@ -55,12 +55,12 @@ export function ReassignModal({ task, ws, onClose }: { task: Task | null; ws: Wo
           </div>
           <p className="mt-2 font-medium">{task.title}</p>
           <p className="mt-2 flex flex-wrap items-center gap-2 text-sm text-ink-2">
-            <Avatar name={from} size={20} />
+            <Avatar name={from} src={memberPhoto(ws.members, task.assigneeId)} size={20} />
             <span>{from}</span>
             <ArrowRight className="size-4 text-faint" />
             {to ? (
               <>
-                <Avatar name={memberName(ws.members, to)} size={20} />
+                <Avatar name={memberName(ws.members, to)} src={memberPhoto(ws.members, to)} size={20} />
                 <span className="font-medium text-ink">{memberName(ws.members, to)}</span>
               </>
             ) : (

@@ -1,5 +1,5 @@
-import { useQueryClient } from '@tanstack/react-query';
-import { Building2, KeyRound } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Building2, Clock3, KeyRound } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Navigate, useNavigate } from 'react-router';
@@ -14,6 +14,12 @@ export default function Onboarding() {
   const navigate = useNavigate();
   const toast = useToast();
   const qc = useQueryClient();
+  const requestQuery = useQuery({
+    queryKey: ['workspace-request'],
+    queryFn: () => api.get<{ request: { id: string; name: string; status: 'pending' | 'approved' | 'rejected'; createdAt: string; reviewerNote: string | null } | null }>('/onboarding/workspace-request'),
+    enabled: !!token && !!me && !me.membership,
+    refetchInterval: (query) => query.state.data?.request?.status === 'pending' ? 30_000 : false,
+  });
   const [name, setName] = useState('');
   // The voice assistant's name ("Hey …"). Empty means the workspace's name.
   const [assistant, setAssistant] = useState('');
@@ -24,6 +30,12 @@ export default function Onboarding() {
   useEffect(() => {
     document.title = 'Set up your workspace · Delegate';
   }, []);
+
+  useEffect(() => {
+    if (requestQuery.data?.request?.status === 'approved') {
+      void refreshMe().then(() => navigate('/app', { replace: true }));
+    }
+  }, [requestQuery.data?.request?.status, refreshMe, navigate]);
 
   if (booting) return <FullPageSpinner />;
   if (!token || !me) return <Navigate to="/login?intent=signup" replace />;
@@ -42,7 +54,9 @@ export default function Onboarding() {
     try {
       const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
       await api.post('/onboarding/workspace', { name, timezone, ...(assistant.trim() ? { assistantName: assistant.trim() } : {}) });
-      await done('Workspace created — you are the owner');
+      await qc.invalidateQueries({ queryKey: ['workspace-request'] });
+      toast.success('Workspace request submitted');
+      setBusy(null);
     } catch (err) {
       toast.error(err);
       setBusy(null);
@@ -87,8 +101,19 @@ export default function Onboarding() {
               <Building2 className="size-[18px]" />
             </span>
             <h2 className="mt-5 text-lg font-medium tracking-[-0.02em]">Create a workspace</h2>
-            <p className="mt-1 text-sm text-mute">You’ll be the owner. Operations, Engineering and Creative departments are set up for you.</p>
+            <p className="mt-1 text-sm text-mute">Submit your company workspace for review. We’ll provision it after approval.</p>
+            {requestQuery.data?.request?.status === 'pending' ? (
+              <div className="mt-5 rounded-2xl border border-line bg-milk-2 p-4" role="status" data-testid="workspace-request-pending">
+                <span className="flex items-center gap-2 text-sm font-medium text-ink"><Clock3 className="size-4" /> Request under review</span>
+                <p className="mt-2 text-sm leading-relaxed text-mute">Your request to create <strong className="font-medium text-ink">{requestQuery.data.request.name}</strong> is being reviewed. This usually takes 24–48 hours. We’ll make your workspace available as soon as it’s approved.</p>
+              </div>
+            ) : (
             <form onSubmit={create} className="mt-5 space-y-3">
+              {requestQuery.data?.request?.status === 'rejected' && (
+                <p className="rounded-xl border border-s-open/20 bg-s-open-soft px-3 py-2 text-sm text-s-open-ink" role="status">
+                  Your previous request was not approved.{requestQuery.data.request.reviewerNote ? ` ${requestQuery.data.request.reviewerNote}` : ' You can submit a new request.'}
+                </p>
+              )}
               <Field label="Company or team name">
                 <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Acme Operations" required minLength={2} maxLength={60} />
               </Field>
@@ -101,6 +126,7 @@ export default function Onboarding() {
                 Create workspace
               </Button>
             </form>
+            )}
           </Card>
           <Card className="p-6">
             <span className="grid size-10 place-items-center rounded-full border border-line bg-milk">

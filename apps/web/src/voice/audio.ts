@@ -64,21 +64,44 @@ export class MicCapture {
   }
 }
 
-/** Plays Gemini's 24 kHz PCM in order, gaplessly; `interrupt()` stops at once (the person spoke over it). */
+/**
+ * Plays Gemini's 24 kHz PCM in order, gaplessly; `interrupt()` stops at once.
+ * Browsers keep sound off until the person has touched the page: if that's why nothing can be
+ * heard, `onBlocked` fires so the panel can ask for one tap, and `unlock()` (from that tap) fixes it.
+ */
 export class PcmPlayer {
   private ctx: AudioContext | null = null;
   private next = 0;
   private playing = new Set<AudioBufferSourceNode>();
+  /** A byte left over from a chunk with an odd length (16-bit samples can straddle chunks). */
+  private carry: number | null = null;
+  /** Chunks received in total: lets the panel tell "no sound arrived" from "sound is blocked". */
+  chunks = 0;
+  onBlocked: (() => void) | null = null;
 
   private context() {
-    this.ctx ??= new AudioContext();
-    if (this.ctx.state === 'suspended') void this.ctx.resume();
+    this.ctx ??= new AudioContext({ latencyHint: 'interactive' });
+    if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => undefined);
     return this.ctx;
   }
 
-  /** Call from a click or tap first: browsers only allow sound after the person did something. */
+  /** Call from a click or tap: browsers only allow sound after the person did something. */
   unlock() {
-    this.context();
+    const ctx = this.context();
+    // A silent blip inside the tap itself is what convinces every browser (Safari included).
+    try {
+      const b = ctx.createBuffer(1, 1, 22050);
+      const s = ctx.createBufferSource();
+      s.buffer = b;
+      s.connect(ctx.destination);
+      s.start();
+    } catch {
+      /* fine */
+    }
+  }
+
+  get blocked() {
+    return !!this.ctx && this.ctx.state !== 'running';
   }
 
   get speaking() {
@@ -86,20 +109,44 @@ export class PcmPlayer {
   }
 
   play(base64: string) {
+    let bytes: Uint8Array;
+    try {
+      bytes = new Uint8Array(fromBase64(base64));
+    } catch {
+      return; // not audio we can read: skip it rather than stall the conversation
+    }
+    if (this.carry !== null) {
+      const joined = new Uint8Array(bytes.length + 1);
+      joined[0] = this.carry;
+      joined.set(bytes, 1);
+      bytes = joined;
+      this.carry = null;
+    }
+    if (bytes.length % 2) {
+      this.carry = bytes[bytes.length - 1]!;
+      bytes = bytes.subarray(0, bytes.length - 1);
+    }
+    if (!bytes.length) return;
+    this.chunks++;
     const ctx = this.context();
-    const pcm = new Int16Array(fromBase64(base64));
-    if (!pcm.length) return;
-    const buf = ctx.createBuffer(1, pcm.length, 24000);
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const samples = bytes.length / 2;
+    const buf = ctx.createBuffer(1, samples, 24000);
     const ch = buf.getChannelData(0);
-    for (let i = 0; i < pcm.length; i++) ch[i] = pcm[i]! / 0x8000;
+    for (let i = 0; i < samples; i++) ch[i] = view.getInt16(i * 2, true) / 0x8000;
     const src = ctx.createBufferSource();
     src.buffer = buf;
     src.connect(ctx.destination);
-    this.next = Math.max(this.next, ctx.currentTime + 0.03);
+    this.next = Math.max(this.next, ctx.currentTime + 0.05);
     src.start(this.next);
     this.next += buf.duration;
     this.playing.add(src);
     src.onended = () => this.playing.delete(src);
+    if (ctx.state !== 'running') {
+      // Nothing will be heard (and "ended" never fires) until the page is tapped.
+      this.playing.delete(src);
+      this.onBlocked?.();
+    }
   }
 
   interrupt() {
@@ -112,6 +159,7 @@ export class PcmPlayer {
     }
     this.playing.clear();
     this.next = 0;
+    this.carry = null;
   }
 
   /** Resolves when everything queued has been heard (or after `maxMs`). */

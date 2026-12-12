@@ -91,6 +91,8 @@ const schema = z.object({
   INTERNAL_SCHEDULER: z.string().optional(),
   // Simulate provider calls (demo checkout, logged-not-sent messages). Defaults to on without Supabase.
   SIMULATE_PROVIDERS: z.string().optional(),
+  /** Charging for Delegate. Off until set to "true": everyone gets everything, free, during the beta. */
+  BILLING_ENABLED: z.string().optional(),
 
   // Test-only switch that exposes POST /api/demo/reset.
   ALLOW_DEMO_RESET: bool,
@@ -144,6 +146,7 @@ export interface AppConfig {
   google: { clientId: string; apiKey: string; appId: string } | null;
   /** Demo workspace: simulate checkouts and chat deliveries instead of calling providers. */
   simulateProviders: boolean;
+  billingEnabled: boolean;
   internalScheduler: boolean;
 }
 
@@ -270,6 +273,7 @@ export function loadConfig(overrides: Partial<Record<keyof Env, string>> = {}): 
         ? { clientId: e.GOOGLE_CLIENT_ID, apiKey: e.GOOGLE_API_KEY, appId: e.GOOGLE_PROJECT_NUMBER }
         : null,
     simulateProviders: e.SIMULATE_PROVIDERS ? e.SIMULATE_PROVIDERS === 'true' : !supabase,
+    billingEnabled: e.BILLING_ENABLED === 'true',
     internalScheduler: e.INTERNAL_SCHEDULER ? e.INTERNAL_SCHEDULER === 'true' : !isProduction,
   };
 }

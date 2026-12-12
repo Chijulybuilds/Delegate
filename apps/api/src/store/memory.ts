@@ -3,6 +3,7 @@ import {
   TASK_STATUSES,
   type AppNotification,
   type Department,
+  type Feedback,
   type IntegrationProvider,
   type LedgerEvent,
   type Member,
@@ -15,8 +16,9 @@ import {
   type TaskComment,
   type TaskProof,
   type TaskStatus,
+  type WorkspaceRequest,
 } from '@delegate/shared';
-import { HttpError, notFound } from '../lib/errors.js';
+import { conflict, HttpError, notFound } from '../lib/errors.js';
 import { uuid } from '../lib/ids.js';
 import { erasedProfile } from './types.js';
 import type { IntegrationRecord, MembershipRecord, NewTask, Store, TaskPatch } from './types.js';
@@ -30,6 +32,7 @@ export class MemoryStore implements Store {
 
   profiles = new Map<string, Profile>();
   orgs = new Map<string, Organization>();
+  workspaceRequests = new Map<string, WorkspaceRequest>();
   memberships: MembershipRecord[] = [];
   departments = new Map<string, Department>();
   tasks = new Map<string, Task>();
@@ -45,12 +48,14 @@ export class MemoryStore implements Store {
   linkCodes: Array<{ code: string; userId: string; orgId: string; expiresAt: string; usedAt: string | null }> = [];
   notifications: AppNotification[] = [];
   playbooks = new Map<string, Playbook>();
+  feedback: Feedback[] = [];
   private eventSeq = 0;
   private taskSeq = new Map<string, number>();
 
   reset() {
     this.profiles.clear();
     this.orgs.clear();
+    this.workspaceRequests.clear();
     this.memberships = [];
     this.departments.clear();
     this.tasks.clear();
@@ -66,6 +71,7 @@ export class MemoryStore implements Store {
     this.linkCodes = [];
     this.notifications = [];
     this.playbooks.clear();
+    this.feedback = [];
     this.eventSeq = 0;
     this.taskSeq.clear();
   }
@@ -133,6 +139,41 @@ export class MemoryStore implements Store {
     if (!o) throw notFound('Workspace not found');
     Object.assign(o, patch);
     return clone(o);
+  }
+
+  async createWorkspaceRequest(input: Pick<WorkspaceRequest, 'userId' | 'name' | 'timezone' | 'assistantName'>) {
+    if ([...this.workspaceRequests.values()].some((r) => r.userId === input.userId && r.status === 'pending')) {
+      throw conflict('You already have a workspace request under review');
+    }
+    const request: WorkspaceRequest = {
+      id: uuid(), ...input, status: 'pending', createdAt: now(), reviewedAt: null, reviewerNote: null,
+    };
+    this.workspaceRequests.set(request.id, request);
+    return clone(request);
+  }
+  async getPendingWorkspaceRequestForUser(userId: string) {
+    const req = [...this.workspaceRequests.values()].find((r) => r.userId === userId && r.status === 'pending');
+    return req ? clone(req) : null;
+  }
+  async getLatestWorkspaceRequestForUser(userId: string) {
+    const req = [...this.workspaceRequests.values()].filter((r) => r.userId === userId).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+    return req ? clone(req) : null;
+  }
+  async listWorkspaceRequests(status?: WorkspaceRequest['status']) {
+    return [...this.workspaceRequests.values()].filter((r) => !status || r.status === status).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(clone);
+  }
+  async getWorkspaceRequest(id: string) {
+    const req = this.workspaceRequests.get(id);
+    return req ? clone(req) : null;
+  }
+  async reviewWorkspaceRequest(id: string, status: Exclude<WorkspaceRequest['status'], 'pending'>, reviewerNote: string | null = null) {
+    const req = this.workspaceRequests.get(id);
+    if (!req) throw notFound('Workspace request not found');
+    if (req.status !== 'pending') throw conflict('This workspace request has already been reviewed');
+    req.status = status;
+    req.reviewedAt = now();
+    req.reviewerNote = reviewerNote;
+    return clone(req);
   }
 
   // Memberships ------------------------------------------------------------
@@ -259,6 +300,20 @@ export class MemoryStore implements Store {
     if (!t) throw notFound('Task not found');
     Object.assign(t, patch, { updatedAt: now() });
     return clone(t);
+  }
+  async deleteTask(id: string) {
+    const t = this.tasks.get(id);
+    if (!t) return;
+    this.tasks.delete(id);
+    for (const other of this.tasks.values()) {
+      if (other.recalledFromId === id) other.recalledFromId = null;
+      if (other.recalledToId === id) other.recalledToId = null;
+    }
+    for (const [pid, p] of this.proofs) if (p.taskId === id) this.proofs.delete(pid);
+    for (const [cid, c] of this.comments) if (c.taskId === id) this.comments.delete(cid);
+    this.events = this.events.filter((e) => e.taskId !== id);
+    this.notifications = this.notifications.filter((n) => n.taskId !== id);
+    for (const key of [...this.files.keys()]) if (key.startsWith(`${t.orgId}/${id}/`)) this.files.delete(key);
   }
   async countTasksByStatus(orgId?: string) {
     const counts = Object.fromEntries(TASK_STATUSES.map((s) => [s, 0])) as Record<TaskStatus, number>;
@@ -465,6 +520,16 @@ export class MemoryStore implements Store {
   }
   async deletePlaybook(id: string) {
     this.playbooks.delete(id);
+  }
+
+  // Beta feedback ------------------------------------------------------------
+  async insertFeedback(input: Omit<Feedback, 'id' | 'createdAt'>) {
+    const row: Feedback = { ...input, id: uuid(), createdAt: now() };
+    this.feedback.unshift(row);
+    return clone(row);
+  }
+  async listFeedback(limit: number) {
+    return this.feedback.slice(0, limit).map(clone);
   }
 }
 

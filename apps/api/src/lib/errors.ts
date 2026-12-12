@@ -41,7 +41,7 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
     return;
   }
   if (err && typeof err === 'object' && 'code' in err && err.code === 'LIMIT_FILE_SIZE') {
-    res.status(413).json({ error: { code: 'file_too_large', message: 'File is larger than 10 MB' } });
+    res.status(413).json({ error: { code: 'file_too_large', message: 'Files can be up to 25 MB' } });
     return;
   }
   console.error('[api] unhandled error', err);

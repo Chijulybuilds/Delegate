@@ -34,10 +34,17 @@ test.describe.serial('Accountability loop: Red → Amber → Green → Blue ✓'
     await page.getByTestId('proof-submit').click();
     await expect(page.getByText('Add a link, a note or a file as proof')).toBeVisible();
 
+    // An empty file (a screenshot still in OneDrive, say) is explained and left out, not a cryptic error.
+    await page.getByTestId('proof-file').setInputFiles({ name: 'Screenshot 2026-12-01.png', mimeType: 'image/png', buffer: Buffer.alloc(0) });
+    await expect(page.getByText(/is empty \(0 bytes\)/)).toBeVisible();
+    await expect(page.getByTestId('proof-form')).not.toContainText('Screenshot 2026-12-01.png');
+
     await page.getByTestId('proof-url').fill('https://docs.example.com/q4-vendor-summary');
     await page.getByTestId('proof-note').fill('Summary sent to finance — 12 vendors, 3 flagged for renegotiation.');
+    await page.getByTestId('proof-file').setInputFiles({ name: 'vendors.png', mimeType: 'image/png', buffer: Buffer.from('a real screenshot') });
     await page.getByTestId('proof-submit').click();
     await expect(page.getByTestId('proof-list')).toContainText('docs.example.com/q4-vendor-summary');
+    await expect(page.getByTestId('proof-list')).toContainText('vendors.png');
     await page.keyboard.press('Escape');
     await expect(lane(page, 'done').locator(sel(title))).toBeVisible();
   });
@@ -100,6 +107,23 @@ test.describe('Collaboration', () => {
     await expect(page.getByTestId('chat-list')).toContainText('Looks sharp — send it to the board by five.');
   });
 
+  test('the chat shows each person’s profile picture, not just their initials', async ({ page }) => {
+    // Give everyone a photo, as signing up with Google does.
+    const photo = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#2b7fff"/></svg>')}`;
+    await page.route('**/api/workspace', async (route) => {
+      const res = await route.fetch();
+      const body = await res.json();
+      body.members = body.members.map((m: { avatarUrl: string | null }) => ({ ...m, avatarUrl: photo }));
+      await route.fulfill({ response: res, json: body });
+    });
+    await loginAs(page, 'demo-ada');
+    await card(page, 'Finalize Q4 board deck').click();
+    await page.getByTestId('chat-input').fill('Photo check');
+    await page.getByTestId('chat-input').press('Enter');
+    await expect(page.getByTestId('chat-list')).toContainText('Photo check');
+    await expect(page.getByTestId('chat-list').locator(`img[src="${photo}"]`).first()).toBeVisible();
+  });
+
   test('only the owner sees the invite code', async ({ page }) => {
     await loginAs(page, 'demo-kemi'); // a manager
     await page.getByRole('link', { name: 'Team', exact: true }).click();
@@ -133,8 +157,10 @@ test.describe('Collaboration', () => {
     await loginAs(page, 'demo-ada');
     await page.getByRole('link', { name: 'Insights' }).click();
     await expect(page.getByTestId('kpi-completed')).toBeVisible();
+    await page.getByTestId('all-numbers').click();
     await expect(page.getByTestId('velocity-table').locator('tbody tr')).toHaveCount(6);
-    await page.getByRole('tab', { name: 'Standup' }).click();
+    await page.keyboard.press('Escape');
+    await page.getByTestId('morning-brief').click();
     const brief = page.getByTestId('standup-brief');
     await expect(brief).toContainText('Blockers');
     await expect(brief).toContainText('Negotiate courier contract renewal');

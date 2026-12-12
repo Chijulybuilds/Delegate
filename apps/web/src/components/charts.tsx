@@ -186,3 +186,180 @@ export function InlineBar({ value, max, label }: { value: number | null; max: nu
     </div>
   );
 }
+
+export type BarPart = { key: string; label: string; value: number; color: string; /** text printed on this colour: 'dark' on light fills (amber) */ ink?: 'light' | 'dark' };
+
+/**
+ * One whole split into a few parts, read at a glance: a tall bar, each part its own block with its
+ * share printed inside (when it fits), and a legend naming the parts with their counts.
+ */
+export function SegmentedBar({ title, parts, unit = 'tasks', empty = 'Nothing yet.' }: { title: string; parts: BarPart[]; unit?: string; empty?: string }) {
+  const [hover, setHover] = useState<string | null>(null);
+  const total = parts.reduce((s, p) => s + p.value, 0);
+  if (!total) return <p className="text-sm text-faint">{empty}</p>;
+  const share = (v: number) => Math.round((v / total) * 100);
+  return (
+    <figure>
+      <div className="flex h-7 w-full gap-[2px]" role="img" aria-label={`${title}: ${parts.map((p) => `${p.label} ${p.value}`).join(', ')}`} data-testid="segmented-bar">
+        {parts
+          .filter((p) => p.value > 0)
+          .map((p) => (
+            <motion.div
+              key={p.key}
+              className="relative flex h-full min-w-[6px] items-center rounded-[4px]"
+              style={{ background: p.color, opacity: hover === null || hover === p.key ? 1 : 0.45 }}
+              initial={{ width: 0 }}
+              animate={{ width: `${(p.value / total) * 100}%` }}
+              transition={{ duration: 0.8, ease: EASE }}
+              onMouseEnter={() => setHover(p.key)}
+              onMouseLeave={() => setHover(null)}
+            >
+              {p.value / total >= 0.12 && <span className={cx('truncate px-2 text-[0.75rem] font-semibold tabular-nums', p.ink === 'dark' ? 'text-[#1b1b1a]' : 'text-white')}>{share(p.value)}%</span>}
+              {hover === p.key && (
+                <div className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-2 -translate-x-1/2 whitespace-nowrap rounded-lg bg-ink px-2.5 py-1.5 text-xs text-milk shadow-[var(--shadow-float)]">
+                  {p.label} · {p.value} {unit} ({share(p.value)}%)
+                </div>
+              )}
+            </motion.div>
+          ))}
+      </div>
+      <figcaption className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 sm:mt-4 sm:gap-x-5 sm:gap-y-2">
+        {parts.map((p) => (
+          <span key={p.key} className="inline-flex items-center gap-1.5 text-xs text-ink-2 sm:gap-2 sm:text-sm" onMouseEnter={() => setHover(p.key)} onMouseLeave={() => setHover(null)}>
+            <span className="size-2.5 rounded-[3px]" style={{ background: p.color }} />
+            {p.label}
+            <span className="font-medium tabular-nums text-ink">{p.value}</span>
+          </span>
+        ))}
+      </figcaption>
+      <table className="sr-only">
+        <caption>{title}</caption>
+        <tbody>
+          {parts.map((p) => (
+            <tr key={p.key}>
+              <th scope="row">{p.label}</th>
+              <td>
+                {p.value} {unit} ({share(p.value)}%)
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </figure>
+  );
+}
+
+/** The same split as a thin 8px bar with no text, for rows that print their figures beside it. */
+export function SplitBar({ parts, unit = 'tasks', label }: { parts: BarPart[]; unit?: string; label: string }) {
+  const [hover, setHover] = useState<string | null>(null);
+  const total = parts.reduce((s, p) => s + p.value, 0);
+  return (
+    <div className="flex h-2 w-full gap-[2px]" role="img" aria-label={`${label}: ${parts.map((p) => `${p.label} ${p.value}`).join(', ')}`}>
+      {total === 0 ? (
+        <span className="h-full w-full rounded-full bg-milk-2" />
+      ) : (
+        parts
+          .filter((p) => p.value > 0)
+          .map((p, i, shown) => (
+            <motion.span
+              key={p.key}
+              className={cx('relative h-full', i === 0 && 'rounded-l-full', i === shown.length - 1 && 'rounded-r-full')}
+              style={{ background: p.color, opacity: hover === null || hover === p.key ? 1 : 0.45 }}
+              initial={{ width: 0 }}
+              animate={{ width: `${(p.value / total) * 100}%` }}
+              transition={{ duration: 0.7, ease: EASE }}
+              onMouseEnter={() => setHover(p.key)}
+              onMouseLeave={() => setHover(null)}
+            >
+              {/* A taller hit area than the 8px mark. */}
+              <span className="absolute -inset-y-2 inset-x-0" />
+              {hover === p.key && (
+                <span className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-2 -translate-x-1/2 whitespace-nowrap rounded-lg bg-ink px-2.5 py-1.5 text-xs text-milk shadow-[var(--shadow-float)]">
+                  {p.label} · {p.value} {unit}
+                </span>
+              )}
+            </motion.span>
+          ))
+      )}
+    </div>
+  );
+}
+
+/**
+ * A ring (donut) for one whole split into a few parts: the total in the middle, a legend beside it
+ * with every part's name and count. Hovering a part (or its legend row) shows its share in the middle.
+ */
+export function Donut({ title, parts, unit = 'tasks', empty = 'Nothing yet.' }: { title: string; parts: BarPart[]; unit?: string; empty?: string }) {
+  const [hover, setHover] = useState<string | null>(null);
+  const total = parts.reduce((s, p) => s + p.value, 0);
+  if (!total) return <p className="text-sm text-faint">{empty}</p>;
+  const r = 46;
+  const c = 2 * Math.PI * r;
+  const gap = parts.filter((p) => p.value > 0).length > 1 ? 1.6 : 0; // a hairline of surface between parts
+  let offset = 0;
+  const arcs = parts
+    .filter((p) => p.value > 0)
+    .map((p) => {
+      const len = (p.value / total) * c;
+      const arc = { ...p, dash: Math.max(0.5, len - gap), offset };
+      offset += len;
+      return arc;
+    });
+  const shown = hover ? parts.find((p) => p.key === hover) : null;
+  return (
+    <figure className="flex flex-col items-center gap-5 sm:flex-row sm:gap-8" data-testid="donut">
+      <div className="relative size-[168px] shrink-0">
+        <svg viewBox="0 0 120 120" className="size-full -rotate-90" role="img" aria-label={`${title}: ${parts.map((p) => `${p.label} ${p.value}`).join(', ')}`}>
+          <circle cx="60" cy="60" r={r} fill="none" stroke="var(--color-milk-2)" strokeWidth="16" />
+          {arcs.map((a) => (
+            <motion.circle
+              key={a.key}
+              cx="60"
+              cy="60"
+              r={r}
+              fill="none"
+              stroke={a.color}
+              strokeWidth={hover === a.key ? 19 : 16}
+              strokeDasharray={`${a.dash} ${c - a.dash}`}
+              strokeDashoffset={-a.offset}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: hover === null || hover === a.key ? 1 : 0.35 }}
+              transition={{ duration: 0.4, ease: EASE }}
+              onMouseEnter={() => setHover(a.key)}
+              onMouseLeave={() => setHover(null)}
+              className="cursor-default"
+            />
+          ))}
+        </svg>
+        <div className="pointer-events-none absolute inset-0 grid place-items-center text-center">
+          <div>
+            <p className="text-[2rem] font-medium leading-none tracking-display">{shown ? shown.value : total}</p>
+            <p className="mt-1 max-w-[96px] text-[0.6875rem] leading-tight text-mute">{shown ? `${shown.label} · ${Math.round((shown.value / total) * 100)}%` : unit}</p>
+          </div>
+        </div>
+      </div>
+      <ul className="w-full min-w-0 space-y-2">
+        {parts.map((p) => (
+          <li key={p.key} className={cx('flex items-center gap-2.5 rounded-lg px-1.5 py-0.5 text-sm transition-colors', hover === p.key && 'bg-ink/[0.04]')} onMouseEnter={() => setHover(p.key)} onMouseLeave={() => setHover(null)}>
+            <span className="size-2.5 shrink-0 rounded-[3px]" style={{ background: p.color }} />
+            <span className="min-w-0 flex-1 truncate text-ink-2">{p.label}</span>
+            <span className="font-medium tabular-nums">{p.value}</span>
+          </li>
+        ))}
+      </ul>
+      <table className="sr-only">
+        <caption>{title}</caption>
+        <tbody>
+          {parts.map((p) => (
+            <tr key={p.key}>
+              <th scope="row">{p.label}</th>
+              <td>
+                {p.value} {unit}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </figure>
+  );
+}

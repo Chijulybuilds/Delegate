@@ -1,10 +1,31 @@
-import { TASK_STATUSES, type AdminOrgRow, type AdminOverview, type AdminUserRow, type LedgerEvent } from '@delegate/shared';
-import { notFound } from '../lib/errors.js';
+import { TASK_STATUSES, type AdminOrgRow, type AdminOverview, type AdminUserRow, type AdminWorkspaceRequest, type LedgerEvent } from '@delegate/shared';
+import { conflict, notFound } from '../lib/errors.js';
 import type { Store } from '../store/types.js';
+import type { WorkspaceService } from './workspace.js';
 
 /** Platform-operator views across every tenant. Only reachable with an admin token. */
 export class AdminService {
-  constructor(private store: Store) {}
+  constructor(private store: Store, private workspace: WorkspaceService) {}
+
+  async workspaceRequests(): Promise<AdminWorkspaceRequest[]> {
+    const [requests, profiles] = await Promise.all([this.store.listWorkspaceRequests('pending'), this.store.listProfiles()]);
+    const byId = new Map(profiles.map((p) => [p.id, p]));
+    return requests.map((r) => {
+      const profile = byId.get(r.userId);
+      return { ...r, fullName: profile?.fullName ?? 'Unknown person', email: profile?.email ?? '' };
+    });
+  }
+
+  async approveWorkspaceRequest(id: string) {
+    return this.workspace.approveWorkspaceRequest(id);
+  }
+
+  async rejectWorkspaceRequest(id: string, note?: string) {
+    const request = await this.store.getWorkspaceRequest(id);
+    if (!request) throw notFound('Workspace request not found');
+    if (request.status !== 'pending') throw conflict('This workspace request has already been reviewed');
+    return this.store.reviewWorkspaceRequest(id, 'rejected', note?.trim() || null);
+  }
 
   async overview(): Promise<AdminOverview> {
     const [orgs, profiles, byStatus, events24h] = await Promise.all([

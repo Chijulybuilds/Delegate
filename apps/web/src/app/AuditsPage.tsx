@@ -8,7 +8,7 @@ import { useToast } from '../components/Toast';
 import { Avatar, Button, cx, EASE, EmptyState, PriorityTag, Spinner } from '../components/ui';
 import { request } from '../lib/api';
 import { PageHeader } from './AppShell';
-import { auditsExportPath, useAudits, useWorkspace } from './data';
+import { auditsExportPath, memberPhoto, useAudits, useWorkspace } from './data';
 import { FilterBar, isFiltered, toApiFilters, useFilterParams } from './TaskFilters';
 import { TaskDrawer } from './TaskDrawer';
 
@@ -121,7 +121,7 @@ export default function AuditsPage() {
                         </td>
                         <td className="px-4 py-3">
                           <span className="flex items-center gap-2">
-                            <Avatar name={r.assigneeName} size={24} />
+                            <Avatar name={r.assigneeName} src={memberPhoto(ws.data?.members, r.task.assigneeId)} size={24} />
                             <span className="truncate">{r.assigneeName}</span>
                           </span>
                         </td>

@@ -2,6 +2,7 @@ import type {
   AppNotification,
   ChannelEvent,
   Department,
+  Feedback,
   IntegrationProvider,
   LedgerEvent,
   Member,
@@ -15,6 +16,7 @@ import type {
   TaskComment,
   TaskProof,
   TaskStatus,
+  WorkspaceRequest,
 } from '@delegate/shared';
 
 export interface MembershipRecord {
@@ -76,6 +78,14 @@ export interface Store {
     patch: Partial<Pick<Organization, 'name' | 'status' | 'plan' | 'inviteCode' | 'timezone' | 'settings'>>,
   ): Promise<Organization>;
 
+  // Workspace approval requests
+  createWorkspaceRequest(input: Pick<WorkspaceRequest, 'userId' | 'name' | 'timezone' | 'assistantName'>): Promise<WorkspaceRequest>;
+  getPendingWorkspaceRequestForUser(userId: string): Promise<WorkspaceRequest | null>;
+  getLatestWorkspaceRequestForUser(userId: string): Promise<WorkspaceRequest | null>;
+  listWorkspaceRequests(status?: WorkspaceRequest['status']): Promise<WorkspaceRequest[]>;
+  getWorkspaceRequest(id: string): Promise<WorkspaceRequest | null>;
+  reviewWorkspaceRequest(id: string, status: Exclude<WorkspaceRequest['status'], 'pending'>, reviewerNote?: string | null): Promise<WorkspaceRequest>;
+
   // Memberships (MVP: one workspace per user)
   getMembershipForUser(userId: string): Promise<MembershipRecord | null>;
   listMemberships(orgId?: string): Promise<MembershipRecord[]>;
@@ -102,6 +112,8 @@ export interface Store {
   /** Throws HttpError 409 `duplicate_occurrence` when `occurrenceKey` was already used. */
   insertTask(input: NewTask): Promise<Task>;
   updateTask(id: string, patch: TaskPatch): Promise<Task>;
+  /** Deletes a task for good, with its proof, chat, notifications and history (links to it from recalls are cleared). */
+  deleteTask(id: string): Promise<void>;
   countTasksByStatus(orgId?: string): Promise<Record<TaskStatus, number>>;
 
   // Platform aggregates (admin console)
@@ -158,6 +170,11 @@ export interface Store {
   listUnreadNotifications(userId: string): Promise<AppNotification[]>;
   /** `'all'` marks the general ones read; `{ taskId }` everything about that task. */
   markNotificationsRead(userId: string, ids: string[] | 'all' | { taskId: string }): Promise<void>;
+
+  // Beta feedback
+  insertFeedback(input: Omit<Feedback, 'id' | 'createdAt'>): Promise<Feedback>;
+  /** Newest first. */
+  listFeedback(limit: number): Promise<Feedback[]>;
 
   // Playbooks
   listPlaybooks(orgId?: string): Promise<Playbook[]>;

@@ -9,6 +9,7 @@ import type { AppConfig } from '../config.js';
 import { HttpError, notFound, unauthorized } from '../lib/errors.js';
 import type { AdminService } from '../services/admin.js';
 import type { AutomationService } from '../services/automation.js';
+import type { FeedbackService } from '../services/feedback.js';
 
 const sha = (s: string) => createHash('sha256').update(s).digest();
 const safeEqual = (a: string, b: string) => timingSafeEqual(sha(a), sha(b));
@@ -19,8 +20,8 @@ async function passwordMatches(config: NonNullable<AppConfig['admin']>, password
   return false;
 }
 
-export function adminRoutes(deps: { config: AppConfig; admin: AdminService }) {
-  const { config, admin } = deps;
+export function adminRoutes(deps: { config: AppConfig; admin: AdminService; feedback: FeedbackService }) {
+  const { config, admin, feedback } = deps;
   const r = Router();
 
   // Brute-force protection: 10 attempts per 15 minutes per IP.
@@ -56,6 +57,19 @@ export function adminRoutes(deps: { config: AppConfig; admin: AdminService }) {
     res.json({ orgs: await admin.orgs() });
   });
 
+  r.get('/workspace-requests', async (_req, res) => {
+    res.json({ requests: await admin.workspaceRequests() });
+  });
+
+  r.post('/workspace-requests/:id/approve', async (req, res) => {
+    res.status(201).json({ org: await admin.approveWorkspaceRequest(String(req.params.id)) });
+  });
+
+  r.post('/workspace-requests/:id/reject', async (req, res) => {
+    const body = z.object({ note: z.string().trim().max(500).optional() }).parse(req.body ?? {});
+    res.json({ request: await admin.rejectWorkspaceRequest(String(req.params.id), body.note) });
+  });
+
   r.patch('/orgs/:id', async (req, res) => {
     const body = z
       .object({ status: z.enum(['active', 'suspended']).optional(), plan: z.enum(['starter', 'team', 'enterprise']).optional() })
@@ -74,6 +88,11 @@ export function adminRoutes(deps: { config: AppConfig; admin: AdminService }) {
     const body = z.object({ status: z.enum(['active', 'suspended']) }).parse(req.body);
     await admin.setUserStatus(String(req.params.id), body.status);
     res.json({ ok: true });
+  });
+
+  /** Beta feedback from every workspace, newest first. */
+  r.get('/feedback', async (_req, res) => {
+    res.json({ feedback: await feedback.list() });
   });
 
   r.get('/ledger', async (req, res) => {

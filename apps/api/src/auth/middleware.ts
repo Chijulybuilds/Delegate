@@ -44,6 +44,10 @@ export function requireUser(store: Store, verifier: UserTokenVerifier): RequestH
         fullName: claims.fullName,
         avatarUrl: claims.avatarUrl,
       });
+    } else if (claims.avatarUrl && claims.avatarUrl !== profile.avatarUrl) {
+      // Their sign-in brought a photo (e.g. Google, first time or a new one): keep it, so their
+      // teammates see their picture in the chat, the board and everywhere else.
+      profile = await store.upsertProfile({ id: profile.id, email: profile.email, fullName: profile.fullName, avatarUrl: claims.avatarUrl });
     }
     if (profile.status === 'suspended') throw forbidden('This account has been suspended. Contact support.');
     req.user = profile;

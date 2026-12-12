@@ -1,16 +1,21 @@
 import { Router, type Request } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
-import { ASSISTANT_VOICES, MEMBER_ROLES, orgForRole, TASK_PRIORITIES, TASK_SIZES, taskRef, type AssistantVoice, type TransitionAction } from '@delegate/shared';
+import { ASSISTANT_VOICES, FEEDBACK_KINDS, MEMBER_ROLES, orgForRole, TASK_PRIORITIES, TASK_SIZES, taskRef, type AssistantVoice, type TransitionAction } from '@delegate/shared';
 import { badRequest, conflict, forbidden } from '../lib/errors.js';
 import type { TaskSizer } from '../services/ai.js';
 import { standupToText, type MetricsService } from '../services/metrics.js';
 import type { AccountService } from '../services/account.js';
 import type { BillingService } from '../services/billing.js';
+import type { FeedbackService } from '../services/feedback.js';
+import type { PlannerService } from '../services/planner.js';
 import type { Ctx, WorkspaceService } from '../services/workspace.js';
 import type { Store } from '../store/types.js';
 
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024, files: 1 } });
+
+/** A file the browser says is 0 bytes: usually one in OneDrive or iCloud that isn't downloaded to this device yet. */
+const EMPTY_FILE = 'That file is empty (0 bytes). If it’s in OneDrive or iCloud, open it once so it downloads, then attach it again, or choose another copy.';
 
 const ctxOf = (req: Request): Ctx => ({ userId: req.user!.id, orgId: req.member!.orgId, role: req.member!.role });
 const id = z.string().min(1).max(64);
@@ -54,13 +59,31 @@ export function workspaceRoutes(deps: {
   billing: BillingService;
   account: AccountService;
   sizer: TaskSizer;
+  feedback: FeedbackService;
+  planner: PlannerService;
 }) {
-  const { store, workspace, metrics, billing, sizer } = deps;
-  /** Insights compare teammates, so only the owner sees them. */
+  const { store, workspace, metrics, billing, sizer, feedback, planner } = deps;
+  /** The team-wide views (standup, sizing every task) are the owner's. */
   const ownerOnly = (req: Request) => {
-    if (req.member!.role !== 'owner') throw forbidden('Insights are for the workspace owner');
+    if (req.member!.role !== 'owner') throw forbidden('Only the workspace owner can see the whole team');
   };
   const r = Router();
+
+  /* ------------------------------ Beta feedback ------------------------------ */
+
+  /** Anyone in the workspace can tell us how to make Delegate better. */
+  r.post('/feedback', async (req, res) => {
+    const body = z
+      .object({
+        kind: z.enum(FEEDBACK_KINDS),
+        rating: z.number().int().min(1).max(5).nullable().optional(),
+        message: z.string().trim().min(3, 'Tell us a little more').max(4000),
+        page: z.string().trim().max(200).nullable().optional(),
+      })
+      .parse(req.body);
+    const saved = await feedback.send(ctxOf(req), body, req.get('user-agent') ?? null);
+    res.status(201).json({ feedback: { id: saved.id, createdAt: saved.createdAt } });
+  });
 
   /* ------------------------------ Workspace ------------------------------ */
 
@@ -130,6 +153,23 @@ export function workspaceRoutes(deps: {
     res.status(201).json({ task });
   });
 
+  /** Weighted scheduling: weighs a task being written (AI when set up) and suggests a fair deadline for the person it's for. */
+  r.post('/tasks/plan', async (req, res) => {
+    const body = z
+      .object({
+        title: z.string().trim().min(3).max(160),
+        description: z.string().max(4000).default(''),
+        assigneeId: z.string().max(64).nullable().optional(),
+        priority: z.enum(TASK_PRIORITIES).default('medium'),
+        size: z.enum(TASK_SIZES).nullable().optional(),
+      })
+      .parse(req.body ?? {});
+    const members = await store.listMembers(req.member!.orgId);
+    // Only someone in this workspace; staff only plan their own work.
+    const assigneeId = body.assigneeId && members.some((m) => m.userId === body.assigneeId) && (req.member!.role !== 'member' || body.assigneeId === req.user!.id) ? body.assigneeId : req.user!.id;
+    res.json({ plan: await planner.plan(req.member!.orgId, { ...body, assigneeId }) });
+  });
+
   r.get('/tasks/:id', async (req, res) => {
     res.json(await workspace.detail(ctxOf(req), String(req.params.id)));
   });
@@ -137,6 +177,11 @@ export function workspaceRoutes(deps: {
   r.patch('/tasks/:id', async (req, res) => {
     const task = await workspace.updateTask(ctxOf(req), String(req.params.id), createTask.partial().parse(req.body));
     res.json({ task });
+  });
+
+  /** Delete: the owner removes a task for good (any state). */
+  r.delete('/tasks/:id', async (req, res) => {
+    res.json(await workspace.deleteTask(ctxOf(req), String(req.params.id)));
   });
 
   r.post('/tasks/:id/transitions', async (req, res) => {
@@ -170,12 +215,18 @@ export function workspaceRoutes(deps: {
 
   /** Step 1 of a proof upload: direct-to-storage URL (Supabase) or "send it to the API" (demo). */
   r.post('/tasks/:id/proof-uploads', async (req, res) => {
-    const body = z.object({ fileName: z.string().min(1).max(200), size: z.number().int().min(1) }).parse(req.body);
+    const body = z
+      .object({
+        fileName: z.string().min(1, 'The file needs a name').max(200, 'That file name is too long. Rename it and try again.'),
+        size: z.number().int().min(1, EMPTY_FILE),
+      })
+      .parse(req.body);
     res.json(await workspace.prepareProofUpload(ctxOf(req), String(req.params.id), body.fileName, body.size));
   });
 
   r.post('/tasks/:id/proof-files', upload.single('file'), async (req, res) => {
     if (!req.file) throw badRequest('Choose a file to upload');
+    if (req.file.size === 0) throw badRequest(EMPTY_FILE);
     res.status(201).json(await workspace.uploadProofFile(ctxOf(req), String(req.params.id), req.file));
   });
 
@@ -260,8 +311,8 @@ export function workspaceRoutes(deps: {
     res.json({ events: await workspace.feed(ctxOf(req), q) });
   });
 
+  /** Insights: the owner sees the whole team; everyone else sees only their own work. */
   r.get('/metrics/velocity', async (req, res) => {
-    ownerOnly(req);
     const q = z
       .object({
         days: z.coerce.number().int().refine((d) => [7, 14, 30].includes(d), 'days must be 7, 14 or 30').default(14),

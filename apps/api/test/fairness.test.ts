@@ -89,17 +89,20 @@ describe('the leaderboard', () => {
     const v = await get();
     expect(v.rows.map((r) => r.userId).slice(0, 3)).toEqual(['demo-sara', 'demo-maya', 'demo-leo']);
     const [sara, maya, leo] = v.rows;
-    expect(sara!.impactScore).toBe(100);
-    expect(sara!.workHours).toBe(30); // 5 × Large (6h)
-    expect(maya!.workHours).toBe(6.3); // 25 × Quick (15 min)
-    expect(leo!.impactScore).toBeLessThan(5);
+    expect(sara!.points).toBe(40); // 5 × Large (8 points)
+    expect(maya!.points).toBe(25); // 25 × Quick (1 point)
+    expect(leo!.points).toBe(2);
+    expect(sara!).toMatchObject({ completed: 5, assigned: 5, onTimeRate: 1, checked: 5, firstTime: 5 });
     expect(sara!.sizeMix).toMatchObject({ l: 5, xs: 0 });
     expect(maya!.sizeMix).toMatchObject({ xs: 25 });
-    // Nobody with nothing executed sits above someone with work done.
-    expect(v.rows.slice(3).every((r) => r.impactScore === null)).toBe(true);
+    // What earned their points, by size.
+    expect(sara!.sizePoints).toMatchObject({ l: sara!.points, xs: 0 });
+    expect(maya!.sizePoints).toMatchObject({ xs: maya!.points, l: 0 });
+    // Nobody with nothing finished sits above someone with work done.
+    expect(v.rows.slice(3).every((r) => r.points === 0)).toBe(true);
   });
 
-  it('late or sent-back work counts, a little less', async () => {
+  it('late or sent-back work earns half its points', async () => {
     const { get } = await setup((_store, add) => {
       add('demo-maya', 'l', 20, 0); // on time
       add('demo-sara', 'l', 60, 0); // a Large task, 60h without a deadline: late
@@ -107,9 +110,41 @@ describe('the leaderboard', () => {
     const v = await get();
     const maya = v.rows.find((r) => r.userId === 'demo-maya')!;
     const sara = v.rows.find((r) => r.userId === 'demo-sara')!;
-    expect(maya.impact).toBe(6);
-    expect(sara.impact).toBe(4.5);
+    expect(maya.points).toBe(8);
+    expect(sara.points).toBe(4);
     expect(sara.onTimeRate).toBe(0);
+  });
+
+  it('unfinished work counts: overdue tasks pull "on time" down, and "finished" says how many of their tasks are done', async () => {
+    const { get } = await setup((store, add) => {
+      add('demo-maya', 'm', 2, 0); // finished on time
+      const orgId = [...store.orgs.values()][0]!.id;
+      const open = (id: string, dueInHours: number) => {
+        const created = new Date(Date.now() - 3 * H).toISOString();
+        store.tasks.set(id, { ...task({ size: 'm', doneAfter: 0 }), id, orgId, seq: 2000 + store.tasks.size, assigneeId: 'demo-maya', status: 'open', submittedAt: null, startedAt: null, dueAt: new Date(Date.now() + dueInHours * H).toISOString(), createdAt: created, updatedAt: created });
+      };
+      open('late-one', -1); // its deadline passed an hour ago
+      open('not-yet', 5); // due later today: not judged yet
+    });
+    const maya = (await get()).rows.find((r) => r.userId === 'demo-maya')!;
+    const v = await get();
+    expect(maya).toMatchObject({ completed: 1, assigned: 3, onTime: 1, lateDone: 0, lateOpen: 1, onTimeOf: 2, onTimeRate: 0.5, openNow: 2, overdueNow: 1, points: 4 });
+    expect(maya.stages).toEqual({ notStarted: 2, inMotion: 0, blocked: 0, executed: 0, audited: 1 });
+    // Needs attention: the overdue one, by name.
+    expect(v.attention.overdue.map((t) => t.id)).toEqual(['late-one']);
+  });
+
+  it('compares with the period just before, of the same length', async () => {
+    const { get } = await setup((store, add) => {
+      add('demo-maya', 'm', 2, 0); // this week
+      add('demo-maya', 'm', 2, 1); // this week
+      const orgId = [...store.orgs.values()][0]!.id;
+      const old = new Date(Date.now() - 10 * 24 * H).toISOString(); // last week
+      store.tasks.set('old-1', { ...task({ size: 'm', doneAfter: 0 }), id: 'old-1', orgId, seq: 3000, assigneeId: 'demo-sara', status: 'approved', createdAt: old, startedAt: old, submittedAt: new Date(Date.parse(old) + 2 * H).toISOString(), updatedAt: old });
+    });
+    const v = await get({ days: '7' });
+    expect(v.team.completed).toBe(2);
+    expect(v.previous).toMatchObject({ completed: 1, assigned: 1, points: 4, onTimeRate: 1 });
   });
 
   it('a size filter compares people on that kind of work only; unsized tasks are estimated from their words', async () => {
@@ -136,17 +171,29 @@ describe('the leaderboard', () => {
     const day = await get({ days: '7', day: busy });
     expect(day.day).toBe(busy);
     expect(day.team.completed).toBeGreaterThan(0);
-    expect(day.rows.filter((r) => r.impactScore !== null).length).toBe(day.rows.filter((r) => r.completed > 0).length);
+    expect(day.rows.filter((r) => r.points > 0).length).toBe(day.rows.filter((r) => r.completed > 0).length);
     expect(day.team.completed).toBeLessThan(v.team.completed + 5);
     await get({ day: '2001-01-01' }, undefined, 400);
   });
 
-  it('only the owner sees Insights', async () => {
+  it('the owner sees the whole team; everyone else sees only their own numbers', async () => {
     const { get, login, app } = await setup();
-    const kemi = await login('demo-kemi'); // a manager
+    const team = await get();
+    expect(team.scope).toBe('team');
+    expect(team.rows.length).toBeGreaterThan(3);
+    for (const persona of ['demo-kemi', 'demo-tunde']) {
+      // a manager, and a team member
+      const mine = await get({}, await login(persona));
+      expect(mine.scope).toBe('me');
+      expect(mine.rows.map((r) => r.userId)).toEqual([persona]);
+      const theirs = team.rows.find((r) => r.userId === persona)!;
+      expect(mine.rows[0]).toMatchObject({ completed: theirs.completed, assigned: theirs.assigned, points: theirs.points, onTimeRate: theirs.onTimeRate });
+      // The tiles are about them too, not the team.
+      expect(mine.team.completed).toBe(theirs.completed);
+      expect(mine.team.assigned).toBe(theirs.assigned);
+    }
     const tunde = await login('demo-tunde');
-    await get({}, kemi, 403);
-    await get({}, tunde, 403);
+    const kemi = await login('demo-kemi');
     await request(app).get('/api/standup').set({ Authorization: `Bearer ${tunde}` }).expect(403);
     await request(app).post('/api/metrics/size-tasks').set({ Authorization: `Bearer ${kemi}` }).expect(403);
   });

@@ -134,8 +134,31 @@ export class WorkspaceService {
     return org;
   }
 
+  async requestWorkspace(user: Profile, input: { name: string; timezone?: string; assistantName?: string }) {
+    if (await this.store.getMembershipForUser(user.id)) throw conflict('You already belong to a workspace');
+    if (await this.store.getPendingWorkspaceRequestForUser(user.id)) throw conflict('Your workspace creation request is already under review');
+    return this.store.createWorkspaceRequest({
+      userId: user.id,
+      name: input.name.trim(),
+      timezone: input.timezone || 'UTC',
+      assistantName: input.assistantName?.trim() ?? '',
+    });
+  }
+
+  async approveWorkspaceRequest(requestId: string): Promise<Organization> {
+    const request = await this.store.getWorkspaceRequest(requestId);
+    if (!request || request.status !== 'pending') throw notFound('Pending workspace request not found');
+    const user = await this.store.getProfile(request.userId);
+    if (!user) throw notFound('Requesting user not found');
+    if (await this.store.getMembershipForUser(user.id)) throw conflict('The requester already belongs to a workspace');
+    const org = await this.createWorkspace(user, request);
+    await this.store.reviewWorkspaceRequest(request.id, 'approved');
+    return org;
+  }
+
   async joinWorkspace(user: Profile, code: string): Promise<Organization> {
     if (await this.store.getMembershipForUser(user.id)) throw conflict('You already belong to a workspace');
+    if (await this.store.getPendingWorkspaceRequestForUser(user.id)) throw conflict('Your workspace creation request is under review. You cannot join another workspace yet.');
     const org = await this.store.getOrgByInviteCode(code.trim());
     if (!org) throw notFound('That invite code does not match any workspace');
     if (org.status === 'suspended') throw forbidden('This workspace is suspended');
@@ -514,6 +537,21 @@ export class WorkspaceService {
     await this.emit({ type: 'reassigned', task: updated, actorId: ctx.userId, fromId: task.assigneeId });
     if (input.note) await this.comment(ctx, id, input.note);
     return updated;
+  }
+
+  /**
+   * Delete: the owner removes a task for good, whatever its state (open, in motion, blocked,
+   * executed or audited), with its proof, chat and history. One "task deleted" entry (with no task
+   * attached) keeps the deletion itself on the record.
+   */
+  async deleteTask(ctx: Ctx, id: string): Promise<{ deleted: { id: string; ref: string; title: string } }> {
+    if (ctx.role !== 'owner') throw forbidden('Only the workspace owner can delete tasks');
+    const task = await this.getTaskForCtx(ctx, id);
+    await this.store.deleteTask(task.id);
+    const members = await this.store.listMembers(ctx.orgId);
+    const name = members.find((m) => m.userId === task.assigneeId)?.fullName ?? 'a former member';
+    await this.log(ctx.orgId, ctx.userId, 'task.deleted', null, { title: task.title, ref: taskRef(task.seq), status: task.status, userId: task.assigneeId, name });
+    return { deleted: { id: task.id, ref: taskRef(task.seq), title: task.title } };
   }
 
   async updateTask(ctx: Ctx, id: string, patch: Partial<CreateTaskInput>): Promise<Task> {

@@ -1,5 +1,5 @@
 import { isManagerRole, type AppNotification } from '@delegate/shared';
-import { Activity, Bell, BarChart3, Hourglass, KanbanSquare, Repeat2, RotateCcw, Settings, ShieldCheck, Users } from 'lucide-react';
+import { Activity, Bell, BarChart3, Hourglass, KanbanSquare, MessageSquareHeart, Repeat2, RotateCcw, Settings, ShieldCheck, Users } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
@@ -17,10 +17,11 @@ const NAV = [
   { to: '/app/recall', label: 'Recall', icon: RotateCcw },
   { to: '/app/audits', label: 'Audits', icon: ShieldCheck, ownerOnly: true },
   { to: '/app/activity', label: 'Activity', icon: Activity },
-  { to: '/app/insights', label: 'Insights', icon: BarChart3, ownerOnly: true },
+  { to: '/app/insights', label: 'Insights', icon: BarChart3 },
   { to: '/app/playbooks', label: 'Playbooks', icon: Repeat2 },
   { to: '/app/team', label: 'Team', icon: Users },
   { to: '/app/settings', label: 'Settings', icon: Settings },
+  { to: '/app/feedback', label: 'Feedback', icon: MessageSquareHeart },
 ];
 
 /** Test id for a menu item: /app → today, /app/waiting → waiting… */
@@ -53,6 +54,13 @@ export default function AppShell() {
   const location = useLocation();
   useRealtimeHeartbeat(ws.data?.org.id);
   useNotificationSound();
+  // Feedback says which page someone was on before they opened it (helps us find a problem).
+  useEffect(() => {
+    if (location.pathname === '/app/feedback') return;
+    try {
+      sessionStorage.setItem('delegate.lastPage', location.pathname);
+    } catch {}
+  }, [location.pathname]);
 
   if (ws.error) {
     return (
@@ -191,6 +199,15 @@ function PlanCard() {
   const ent = ws.data?.entitlements;
   // Staff never deal with billing — keep their sidebar quiet.
   if (!ent || !isManagerRole(ws.data?.me.role)) return null;
+  // The beta: everything is included and nobody pays, so there's no plan to choose.
+  if (ent.freeBeta) {
+    return (
+      <span className="mt-6 block rounded-2xl border border-dashed border-line-2 px-3 py-2.5 text-xs text-mute" data-testid="plan-card">
+        <span className="font-medium text-ink-2">Free during the beta</span>
+        <span className="mt-0.5 block">Every feature included</span>
+      </span>
+    );
+  }
   const label = ent.status === 'trialing' ? `Team trial · ${ent.trialDaysLeft}d left` : ent.effectivePlan === 'starter' ? 'Starter (free)' : `${ent.plan[0]!.toUpperCase()}${ent.plan.slice(1)} plan`;
   return (
     <Link to="/app/settings?tab=billing" className="mt-6 block rounded-2xl border border-dashed border-line-2 px-3 py-2.5 text-xs text-mute transition-colors hover:border-ink hover:text-ink" data-testid="plan-card">
@@ -203,7 +220,7 @@ function PlanCard() {
 function TrialBanner() {
   const ws = useWorkspace();
   const ent = ws.data?.entitlements;
-  if (!ent || ws.data?.me.role !== 'owner') return null;
+  if (!ent || ws.data?.me.role !== 'owner' || ent.freeBeta) return null;
   let text: string | null = null;
   if (ent.status === 'trialing' && (ent.trialDaysLeft ?? 99) <= 7) text = `Your Team trial ends in ${ent.trialDaysLeft} day${ent.trialDaysLeft === 1 ? '' : 's'}.`;
   if (ent.status === 'past_due') text = 'Your last payment failed — update your card to keep Team features.';

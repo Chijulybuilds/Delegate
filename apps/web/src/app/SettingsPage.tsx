@@ -1,6 +1,7 @@
 import { isManagerRole } from '@delegate/shared';
 import { useSearchParams } from 'react-router';
 import { Spinner } from '../components/ui';
+import { useAuth } from '../lib/auth';
 import { PageHeader } from './AppShell';
 import { useWorkspace } from './data';
 import { AccountTab } from './settings/AccountTab';
@@ -21,10 +22,12 @@ type TabId = (typeof TABS)[number]['id'];
 
 export default function SettingsPage() {
   const ws = useWorkspace();
+  const { config } = useAuth();
   const [params, setParams] = useSearchParams();
   if (!ws.data) return <Spinner className="m-8" />;
   const manager = isManagerRole(ws.data.me.role);
-  const tabs = TABS.filter((t) => manager || !t.managers);
+  // During the beta billing is switched off: no Billing tab at all.
+  const tabs = TABS.filter((t) => (manager || !t.managers) && (t.id !== 'billing' || config?.billing.enabled !== false));
   const tab = (tabs.find((t) => t.id === params.get('tab'))?.id ?? (manager ? 'workspace' : 'account')) as TabId;
 
   return (

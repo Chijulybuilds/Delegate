@@ -1,0 +1,15 @@
+{
+  "note": "The voice-assistant conversation in chapter 08. 'you' lines are spoken by the person (the narrator's voice), 'lumi' lines by the assistant. 'say' is how a line is pronounced, when that differs from the caption.",
+  "due": "today at 6 PM",
+  "lines": [
+    { "id": "l1", "who": "lumi", "text": "Hi Ada! How can I help you today?" },
+    { "id": "y1", "who": "you", "text": "Give Tunde the payment page fix. It's urgent, today at 6 PM.", "say": "Give Toon-day the payment page fix. It's urgent, today at six PM." },
+    { "id": "l2", "who": "lumi", "text": "Okay Ada, I heard you. A small, urgent task for Tunde Bakare: fix the payment page error, due today at 6 PM. Shall I?", "say": "Okay Ada, I heard you. A small, urgent task for Toon-day Bakaray: fix the payment page error, due today at six PM. Shall I?" },
+    { "id": "y2", "who": "you", "text": "Yes, go ahead." },
+    { "id": "l3", "who": "lumi", "text": "Done. Tunde has it, and he has been notified.", "say": "Done! Toon-day has it, and he has been notified." },
+    { "id": "y3", "who": "you", "text": "What's overdue right now?" },
+    { "id": "l4", "who": "lumi", "text": "Just one: Tunde's security patch for the image service. It's two days late.", "say": "Just one: Toon-day's security patch for the image service. It's two days late." },
+    { "id": "y4", "who": "you", "text": "Great. That's all, thanks." },
+    { "id": "l5", "who": "lumi", "text": "Anytime, Ada. Talk soon!" }
+  ]
+}

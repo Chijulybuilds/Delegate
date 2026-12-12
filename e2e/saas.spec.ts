@@ -70,7 +70,9 @@ test.describe('SaaS layer', () => {
     await page.getByTestId('slack-connect').click();
     await expect(page.getByTestId('slack-status')).toHaveText('Connected');
     await expect(page.getByTestId('slack')).toContainText('#delegate');
+    await page.getByTestId('slack-manage').click(); // the details open only when asked for
     await page.getByTestId('slack-test').click();
+    await page.getByTestId('deliveries-toggle').click();
     await expect(page.getByTestId('deliveries')).toContainText('Delegate is connected');
 
     await page.getByTestId('github-connect').click();

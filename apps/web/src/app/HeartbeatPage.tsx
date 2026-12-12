@@ -6,7 +6,7 @@ import { Link } from 'react-router';
 import { Avatar, cx, EASE, EmptyState, Select, Spinner } from '../components/ui';
 import { clock, timeAgo } from '../lib/format';
 import { PageHeader } from './AppShell';
-import { memberName, useFeed, useWorkspace } from './data';
+import { memberName, memberPhoto, useFeed, useWorkspace } from './data';
 import { memberOptions } from './options';
 import { describeEvent } from './TaskDrawer';
 
@@ -88,7 +88,7 @@ export default function HeartbeatPage() {
                         transition={{ duration: 0.4, ease: EASE }}
                         className={cx('flex items-start gap-3 rounded-2xl border bg-paper px-4 py-3', blocked ? 'border-s-active/50' : 'border-line')}
                       >
-                        <Avatar name={memberName(ws.data.members, e.actorId)} size={30} />
+                        <Avatar name={memberName(ws.data.members, e.actorId)} src={memberPhoto(ws.data.members, e.actorId)} size={30} />
                         <div className="min-w-0 flex-1">
                           <p className="text-[0.9062rem] leading-snug">
                             {e.taskId ? (

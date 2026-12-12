@@ -1,33 +1,21 @@
-import { Navigate, useSearchParams } from 'react-router';
-import { Segmented } from '../components/ui';
+import { useSearchParams } from 'react-router';
 import { PageHeader } from './AppShell';
 import { useWorkspace } from './data';
-import StandupPage from './StandupPage';
 import VelocityPage from './VelocityPage';
 
-/** Velocity Pulse + Standup-in-a-Box in one place. */
+/**
+ * Insights, on one screen. The owner sees the whole team; everyone else sees "My insights": only
+ * their own work, to track how they're doing.
+ */
 export default function InsightsPage() {
-  const [params, setParams] = useSearchParams();
-  const tab = params.get('tab') === 'standup' ? 'standup' : 'velocity';
+  const [params] = useSearchParams();
   const ws = useWorkspace().data;
-  // Insights compare teammates, so they're for the owner only.
-  if (ws && ws.me.role !== 'owner') return <Navigate to="/app" replace />;
+  const owner = ws?.me.role === 'owner';
   return (
     <div>
-      <PageHeader
-        title="Insights"
-        actions={
-          <Segmented
-            value={tab}
-            onChange={(v) => setParams({ tab: v }, { replace: true })}
-            options={[
-              { value: 'velocity', label: 'Velocity' },
-              { value: 'standup', label: 'Standup' },
-            ]}
-          />
-        }
-      />
-      {tab === 'velocity' ? <VelocityPage embedded /> : <StandupPage embedded />}
+      <PageHeader title={ws && !owner ? 'My insights' : 'Insights'} subtitle={ws && !owner ? 'Your own work. Only you and your workspace owner see this.' : 'How your team is doing. Only you see this.'} />
+      {/* Old links to the standup (?tab=standup) open the morning brief. */}
+      <VelocityPage openBrief={owner && params.get('tab') === 'standup'} />
     </div>
   );
 }
