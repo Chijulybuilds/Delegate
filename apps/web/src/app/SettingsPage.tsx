@@ -5,6 +5,7 @@ import { useAuth } from '../lib/auth';
 import { PageHeader } from './AppShell';
 import { useWorkspace } from './data';
 import { AccountTab } from './settings/AccountTab';
+import HeartbeatPage from './HeartbeatPage';
 import { AutomationsTab } from './settings/AutomationsTab';
 import { BillingTab } from './settings/BillingTab';
 import { IntegrationsTab } from './settings/IntegrationsTab';
@@ -13,6 +14,7 @@ import { WorkspaceTab } from './settings/WorkspaceTab';
 /** Staff only see what they can act on; managers see the whole control panel. */
 const TABS = [
   { id: 'workspace', label: 'Workspace', managers: false },
+  { id: 'activity', label: 'Activity', managers: false },
   { id: 'integrations', label: 'Integrations', managers: true },
   { id: 'billing', label: 'Billing', managers: true },
   { id: 'automations', label: 'Automations', managers: true },
@@ -49,6 +51,7 @@ export default function SettingsPage() {
       </div>
       <div className="px-4 pb-12 sm:px-8">
         {tab === 'workspace' && <WorkspaceTab ws={ws.data} />}
+        {tab === 'activity' && <HeartbeatPage />}
         {tab === 'integrations' && <IntegrationsTab ws={ws.data} />}
         {tab === 'billing' && <BillingTab ws={ws.data} />}
         {tab === 'automations' && <AutomationsTab ws={ws.data} />}

@@ -1,7 +1,8 @@
 import { isManagerRole, type AppNotification } from '@delegate/shared';
-import { Activity, Bell, BarChart3, Hourglass, KanbanSquare, MessageSquareHeart, Repeat2, RotateCcw, Settings, ShieldCheck, Users } from 'lucide-react';
+import { Bell, BarChart3, ChevronDown, Hourglass, KanbanSquare, MessageSquareHeart, Plus, Repeat2, RotateCcw, Settings, ShieldCheck, Users } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { Avatar, cx, EASE, FullPageSpinner, Logo, LogoMark } from '../components/ui';
 import { useAuth } from '../lib/auth';
@@ -16,7 +17,6 @@ const NAV = [
   { to: '/app/waiting', label: 'History', icon: Hourglass },
   { to: '/app/recall', label: 'Recall', icon: RotateCcw },
   { to: '/app/audits', label: 'Audits', icon: ShieldCheck, ownerOnly: true },
-  { to: '/app/activity', label: 'Activity', icon: Activity },
   { to: '/app/insights', label: 'Insights', icon: BarChart3 },
   { to: '/app/playbooks', label: 'Playbooks', icon: Repeat2 },
   { to: '/app/team', label: 'Team', icon: Users },
@@ -45,6 +45,36 @@ function useNotificationSound() {
 }
 
 const roleLabel = { owner: 'Owner', manager: 'Manager', member: 'Staff' } as const;
+const ACTIVE_WORKSPACE_KEY = 'delegate.activeWorkspace';
+
+function WorkspaceSwitcher({ ws, roleLabel }: { ws: import('./data').WorkspaceData; roleLabel: string }) {
+  const { me } = useAuth();
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const memberships = me?.memberships ?? [];
+  const choose = async (id: string) => {
+    try { localStorage.setItem(ACTIVE_WORKSPACE_KEY, id); } catch {}
+    setOpen(false);
+    await qc.invalidateQueries();
+    navigate('/app', { replace: true });
+  };
+  return (
+    <div className="relative mt-6">
+      <button type="button" onClick={() => setOpen((value) => !value)} aria-expanded={open} aria-haspopup="listbox" className="surface flex w-full items-center gap-2 rounded-2xl px-3 py-2.5 text-left hover:border-line-2" data-testid="workspace-switcher">
+        <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium" data-testid="workspace-name">{ws.org.name}</span><span className="block text-xs text-mute">{roleLabel} · {ws.members.length} people</span></span>
+        <ChevronDown className={cx('size-4 shrink-0 text-mute transition-transform', open && 'rotate-180')} />
+      </button>
+      {open && <div role="listbox" aria-label="Switch workspace" className="absolute left-0 right-0 top-full z-50 mt-2 max-h-[min(60dvh,360px)] overflow-y-auto rounded-2xl border border-line bg-paper p-1.5 shadow-[var(--shadow-card)]">
+        {memberships.map((membership) => <button key={membership.org.id} type="button" role="option" aria-selected={membership.org.id === ws.org.id} onClick={() => void choose(membership.org.id)} className={cx('block w-full rounded-xl px-3 py-2 text-left transition-colors', membership.org.id === ws.org.id ? 'bg-milk font-medium' : 'hover:bg-milk')}>
+          <span className="block truncate text-sm">{membership.org.name}</span><span className="block text-xs capitalize text-mute">{membership.role}</span>
+        </button>)}
+        <div className="my-1 border-t border-line" />
+        <button type="button" onClick={() => { setOpen(false); navigate('/app/workspaces'); }} className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm text-ink-2 hover:bg-milk" data-testid="workspace-add"><Plus className="size-4" /> Add or join a workspace</button>
+      </div>}
+    </div>
+  );
+}
 
 export default function AppShell() {
   const { me, signOut } = useAuth();
@@ -89,20 +119,13 @@ export default function AppShell() {
   return (
     <div className="min-h-dvh lg:grid lg:grid-cols-[256px_1fr]">
       {/* Sidebar (desktop): a solid 3D panel */}
-      <aside className="slab-side sticky top-0 z-40 hidden h-dvh flex-col px-4 py-5 lg:top-[14px] lg:flex lg:h-[calc(100dvh-36px)]">
+      <aside className="slab-side sticky top-0 z-40 hidden h-dvh min-h-0 flex-col overflow-hidden px-4 py-5 lg:top-[14px] lg:flex lg:h-[calc(100dvh-36px)]">
         <div className="flex items-center justify-between px-2">
           <Logo />
           <NotificationBell />
         </div>
-        <div className="surface mt-6 rounded-2xl px-3 py-2.5">
-          <p className="truncate text-sm font-medium" data-testid="workspace-name">
-            {ws.data.org.name}
-          </p>
-          <p className="text-xs text-mute">
-            {roleLabel[role]} · {ws.data.members.length} people
-          </p>
-        </div>
-        <nav className="mt-5 space-y-0.5" aria-label="Workspace">
+        <WorkspaceSwitcher ws={ws.data} roleLabel={roleLabel[role]} />
+        <nav className="mt-5 min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain pr-1" aria-label="Workspace">
           {nav.map((n) => (
             <NavLink
               key={n.to}
@@ -119,12 +142,6 @@ export default function AppShell() {
                   {isActive && <motion.span layoutId="nav-active" className="obsidian absolute inset-0 rounded-xl" transition={{ type: 'spring', stiffness: 420, damping: 36 }} />}
                   <n.icon className="relative size-[17px]" strokeWidth={1.8} />
                   <span className="relative">{n.label}</span>
-                  {n.label === 'Activity' && (
-                    <span className="relative ml-auto flex size-2 text-s-done">
-                      <span className="absolute inline-flex size-full animate-ping rounded-full bg-s-done opacity-60" />
-                      <span className="glow relative inline-flex size-2 rounded-full" />
-                    </span>
-                  )}
                   {(badge[n.label] ?? 0) > 0 && (
                     <motion.span
                       initial={{ scale: 0 }}
@@ -141,8 +158,8 @@ export default function AppShell() {
             </NavLink>
           ))}
         </nav>
-        <PlanCard />
-        <div className="mt-auto">
+        <div className="shrink-0"><PlanCard /></div>
+        <div className="mt-auto shrink-0 pt-2">
           <UserMenu ws={ws.data} variant="sidebar" />
         </div>
       </aside>
