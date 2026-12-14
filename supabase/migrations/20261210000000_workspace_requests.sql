@@ -16,5 +16,8 @@ create index if not exists workspace_requests_status_created_idx
 create unique index if not exists workspace_requests_one_pending_per_user
   on public.workspace_requests (user_id) where status = 'pending';
 
+-- People can belong to more than one workspace under the same sign-in.
+drop index if exists public.memberships_one_workspace_per_user;
+
 alter table public.workspace_requests enable row level security;
 -- Access is through the server's service-role client and authenticated API routes only.

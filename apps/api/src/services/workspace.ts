@@ -115,7 +115,6 @@ export class WorkspaceService {
   /* ------------------------------ Onboarding ------------------------------ */
 
   async createWorkspace(user: Profile, input: { name: string; timezone?: string; assistantName?: string }): Promise<Organization> {
-    if (await this.store.getMembershipForUser(user.id)) throw conflict('You already belong to a workspace');
     const base = slugify(input.name);
     let slug = base;
     for (let i = 2; await this.store.slugExists(slug); i++) slug = `${base}-${i}`;
@@ -135,7 +134,6 @@ export class WorkspaceService {
   }
 
   async requestWorkspace(user: Profile, input: { name: string; timezone?: string; assistantName?: string }) {
-    if (await this.store.getMembershipForUser(user.id)) throw conflict('You already belong to a workspace');
     if (await this.store.getPendingWorkspaceRequestForUser(user.id)) throw conflict('Your workspace creation request is already under review');
     return this.store.createWorkspaceRequest({
       userId: user.id,
@@ -150,17 +148,15 @@ export class WorkspaceService {
     if (!request || request.status !== 'pending') throw notFound('Pending workspace request not found');
     const user = await this.store.getProfile(request.userId);
     if (!user) throw notFound('Requesting user not found');
-    if (await this.store.getMembershipForUser(user.id)) throw conflict('The requester already belongs to a workspace');
     const org = await this.createWorkspace(user, request);
     await this.store.reviewWorkspaceRequest(request.id, 'approved');
     return org;
   }
 
   async joinWorkspace(user: Profile, code: string): Promise<Organization> {
-    if (await this.store.getMembershipForUser(user.id)) throw conflict('You already belong to a workspace');
-    if (await this.store.getPendingWorkspaceRequestForUser(user.id)) throw conflict('Your workspace creation request is under review. You cannot join another workspace yet.');
     const org = await this.store.getOrgByInviteCode(code.trim());
     if (!org) throw notFound('That invite code does not match any workspace');
+    if (await this.store.getMembershipForUser(user.id, org.id)) throw conflict('You already belong to this workspace');
     if (org.status === 'suspended') throw forbidden('This workspace is suspended');
     const ent = await this.billing.entitlements(org.id);
     const count = (await this.store.listMemberships(org.id)).length;
