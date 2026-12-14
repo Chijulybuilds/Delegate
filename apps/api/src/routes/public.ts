@@ -97,11 +97,16 @@ export function publicRoutes(deps: {
 
   r.get('/me', authed, async (req, res) => {
     const profile = req.user!;
-    const m = await store.getMembershipForUser(profile.id);
+    const memberships = await store.listMemberships();
+    const mine = memberships.filter((m) => m.userId === profile.id);
+    const requestedOrg = req.headers['x-workspace-id'];
+    const m = mine.find((item) => item.orgId === requestedOrg) ?? mine[0] ?? null;
     const org = m ? await store.getOrg(m.orgId) : null;
+    const orgs = await Promise.all(mine.map(async (item) => ({ item, org: await store.getOrg(item.orgId) })));
     const body: MeResponse = {
       profile,
       membership: m && org ? { org: orgForRole(org, m.role), role: m.role, departmentId: m.departmentId } : null,
+      memberships: orgs.filter((x) => x.org).map(({ item, org }) => ({ org: orgForRole(org!, item.role), role: item.role, departmentId: item.departmentId })),
     };
     res.json(body);
   });

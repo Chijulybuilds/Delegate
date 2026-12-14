@@ -177,8 +177,8 @@ export class MemoryStore implements Store {
   }
 
   // Memberships ------------------------------------------------------------
-  async getMembershipForUser(userId: string) {
-    const m = this.memberships.find((x) => x.userId === userId);
+  async getMembershipForUser(userId: string, orgId?: string) {
+    const m = this.memberships.find((x) => x.userId === userId && (!orgId || x.orgId === orgId));
     return m ? clone(m) : null;
   }
   async listMemberships(orgId?: string) {
@@ -202,7 +202,7 @@ export class MemoryStore implements Store {
       });
   }
   async addMember(input: Omit<MembershipRecord, 'joinedAt'>) {
-    if (this.memberships.some((m) => m.userId === input.userId)) return;
+    if (this.memberships.some((m) => m.userId === input.userId && m.orgId === input.orgId)) return;
     this.memberships.push({ ...input, joinedAt: now() });
   }
   async removeMember(orgId: string, userId: string) {

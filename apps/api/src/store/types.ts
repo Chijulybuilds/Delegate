@@ -87,7 +87,7 @@ export interface Store {
   reviewWorkspaceRequest(id: string, status: Exclude<WorkspaceRequest['status'], 'pending'>, reviewerNote?: string | null): Promise<WorkspaceRequest>;
 
   // Memberships (MVP: one workspace per user)
-  getMembershipForUser(userId: string): Promise<MembershipRecord | null>;
+  getMembershipForUser(userId: string, orgId?: string): Promise<MembershipRecord | null>;
   listMemberships(orgId?: string): Promise<MembershipRecord[]>;
   listMembers(orgId: string): Promise<Member[]>;
   addMember(input: Omit<MembershipRecord, 'joinedAt'>): Promise<void>;

@@ -425,6 +425,7 @@ export interface AppConfig {
 export interface MeResponse {
   profile: Profile;
   membership: { org: Organization; role: MemberRole; departmentId: string | null } | null;
+  memberships?: Array<{ org: Organization; role: MemberRole; departmentId: string | null }>;
 }
 
 export interface TaskDetail {

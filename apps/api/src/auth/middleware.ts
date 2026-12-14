@@ -59,7 +59,8 @@ export function requireUser(store: Store, verifier: UserTokenVerifier): RequestH
 export function requireMember(store: Store): RequestHandler {
   return async (req: Request, _res: Response, next: NextFunction) => {
     if (!req.user) throw unauthorized();
-    const m = await store.getMembershipForUser(req.user.id);
+    const requestedOrg = req.headers['x-workspace-id'];
+    const m = (typeof requestedOrg === 'string' ? await store.getMembershipForUser(req.user.id, requestedOrg) : null) ?? await store.getMembershipForUser(req.user.id);
     if (!m) throw forbidden('Join or create a workspace first');
     const org = await store.getOrg(m.orgId);
     if (!org) throw forbidden('Workspace not found');

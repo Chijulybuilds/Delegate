@@ -1,5 +1,5 @@
 import { assistantNameOf, isManagerRole } from '@delegate/shared';
-import { BellRing, BellOff, ChevronsUpDown, CreditCard, DoorOpen, LogOut, Monitor, Moon, Settings, Sun, UserRound, type LucideIcon } from 'lucide-react';
+import { BellRing, BellOff, ChevronsUpDown, CreditCard, DoorOpen, LogOut, Monitor, Moon, Settings, Sun, UserRound, UsersRound, type LucideIcon } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useCallback, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { useNavigate } from 'react-router';
@@ -39,6 +39,7 @@ export function UserMenu({ ws, variant }: { ws: WorkspaceData; variant: 'sidebar
   const items: Array<{ id: string; label: string; icon: LucideIcon; run: () => void; danger?: boolean }> = [
     { id: 'account', label: 'Account & WhatsApp', icon: UserRound, run: () => navigate('/app/settings?tab=account') },
     { id: 'settings', label: 'Workspace settings', icon: Settings, run: () => navigate('/app/settings') },
+    { id: 'workspaces', label: 'Switch or add workspace', icon: UsersRound, run: () => navigate('/app/workspaces') },
     ...(manager && config?.billing.enabled !== false ? [{ id: 'billing', label: 'Plan & billing', icon: CreditCard, run: () => navigate('/app/settings?tab=billing') }] : []),
     { id: 'leave', label: 'Leave or delete account', icon: DoorOpen, run: () => navigate('/app/settings?tab=account&danger=show') },
     { id: 'signout', label: 'Sign out', icon: LogOut, run: () => void signOut(), danger: true },

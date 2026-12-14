@@ -1,6 +1,7 @@
 /** Thin fetch wrapper for the Delegate API with typed errors. */
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ?? '';
+const WORKSPACE_KEY = 'delegate.activeWorkspace';
 
 export class ApiError extends Error {
   constructor(
@@ -37,6 +38,7 @@ export async function request<T>(path: string, opts: RequestOpts = {}): Promise<
     headers: {
       ...(isForm || opts.body === undefined ? {} : { 'Content-Type': 'application/json' }),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(typeof localStorage !== 'undefined' && localStorage.getItem(WORKSPACE_KEY) ? { 'X-Workspace-Id': localStorage.getItem(WORKSPACE_KEY)! } : {}),
     },
     body: opts.body === undefined ? undefined : isForm ? (opts.body as FormData) : JSON.stringify(opts.body),
     signal: opts.signal,

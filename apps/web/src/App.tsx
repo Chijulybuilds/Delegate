@@ -23,6 +23,7 @@ const PlaybooksPage = lazy(() => import('./app/PlaybooksPage'));
 const TeamPage = lazy(() => import('./app/TeamPage'));
 const SettingsPage = lazy(() => import('./app/SettingsPage'));
 const FeedbackPage = lazy(() => import('./app/FeedbackPage'));
+const WorkspacesPage = lazy(() => import('./app/WorkspacesPage'));
 // The platform console is only reachable by typing /admin — nothing in the product links to it.
 const AdminRoot = lazy(() => import('./admin/AdminRoot'));
 
@@ -83,6 +84,7 @@ export function App() {
           <Route path="team" element={<TeamPage />} />
           <Route path="settings" element={<SettingsPage />} />
           <Route path="feedback" element={<FeedbackPage />} />
+          <Route path="workspaces" element={<WorkspacesPage />} />
         </Route>
         <Route path="/admin/*" element={<AdminRoot />} />
         <Route path="*" element={<NotFound />} />

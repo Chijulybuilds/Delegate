@@ -254,8 +254,10 @@ export class SupabaseStore implements Store {
   }
 
   // Memberships ------------------------------------------------------------
-  async getMembershipForUser(userId: string) {
-    const data = check(await this.db.from('memberships').select('*').eq('user_id', userId).order('joined_at').limit(1).maybeSingle(), 'loading membership');
+  async getMembershipForUser(userId: string, orgId?: string) {
+    let q = this.db.from('memberships').select('*').eq('user_id', userId).order('joined_at').limit(1);
+    if (orgId) q = q.eq('org_id', orgId);
+    const data = check(await q.maybeSingle(), 'loading membership');
     return data ? camel<MembershipRecord>(data) : null;
   }
   async listMemberships(orgId?: string) {
