@@ -47,7 +47,7 @@ function useNotificationSound() {
 const roleLabel = { owner: 'Owner', manager: 'Manager', member: 'Staff' } as const;
 const ACTIVE_WORKSPACE_KEY = 'delegate.activeWorkspace';
 
-function WorkspaceSwitcher({ ws, roleLabel }: { ws: import('./data').WorkspaceData; roleLabel: string }) {
+function WorkspaceSwitcher({ ws, roleLabel, compact = false }: { ws: import('./data').WorkspaceData; roleLabel: string; compact?: boolean }) {
   const { me } = useAuth();
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -60,9 +60,9 @@ function WorkspaceSwitcher({ ws, roleLabel }: { ws: import('./data').WorkspaceDa
     navigate('/app', { replace: true });
   };
   return (
-    <div className="relative mt-6">
-      <button type="button" onClick={() => setOpen((value) => !value)} aria-expanded={open} aria-haspopup="listbox" className="surface flex w-full items-center gap-2 rounded-2xl px-3 py-2.5 text-left hover:border-line-2" data-testid="workspace-switcher">
-        <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium" data-testid="workspace-name">{ws.org.name}</span><span className="block text-xs text-mute">{roleLabel} · {ws.members.length} people</span></span>
+    <div className={cx('relative', !compact && 'mt-6', compact && 'min-w-0 flex-1')}>
+      <button type="button" onClick={() => setOpen((value) => !value)} aria-expanded={open} aria-haspopup="listbox" className={cx('surface flex w-full items-center gap-2 text-left hover:border-line-2', compact ? 'min-w-0 rounded-xl px-2 py-1.5' : 'rounded-2xl px-3 py-2.5')} data-testid="workspace-switcher">
+        <span className="min-w-0 flex-1"><span className={cx('block truncate font-medium', compact ? 'text-xs' : 'text-sm')} data-testid="workspace-name">{ws.org.name}</span>{!compact && <span className="block text-xs text-mute">{roleLabel} · {ws.members.length} people</span>}</span>
         <ChevronDown className={cx('size-4 shrink-0 text-mute transition-transform', open && 'rotate-180')} />
       </button>
       {open && <div role="listbox" aria-label="Switch workspace" className="absolute left-0 right-0 top-full z-50 mt-2 max-h-[min(60dvh,360px)] overflow-y-auto rounded-2xl border border-line bg-paper p-1.5 shadow-[var(--shadow-card)]">
@@ -166,9 +166,9 @@ export default function AppShell() {
 
       {/* Top bar (mobile) */}
       <header className="bar sticky top-0 z-30 flex h-14 items-center justify-between border-b border-[var(--edge)] px-4 shadow-[0_6px_16px_-8px_rgb(15_23_42/0.22)] lg:hidden">
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           <LogoMark className="size-7 shrink-0" />
-          <span className="truncate text-[0.9375rem] font-medium tracking-[-0.02em]">{ws.data.org.name}</span>
+          <WorkspaceSwitcher ws={ws.data} roleLabel={roleLabel[role]} compact />
         </div>
         <div className="flex items-center gap-1">
           <NotificationBell />
